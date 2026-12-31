@@ -5,3 +5,7 @@ dist/
 .env
 .env.*
 !.env.example
+
+# مجلدات أصلية يولدها Expo/EAS تلقائيا - لا ترفعها إلى Git
+android/
+ios/
