@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,7 +19,10 @@ import {
   Icon,
   IconButton,
   IconMedallion,
+  OutlineButton,
+  PrimaryButton,
   ScreenHeader,
+  SearchBar,
   ErrorState,
   LoadingState,
 } from '../components/ui';
@@ -26,6 +32,131 @@ import {
 // ---------------------------------------------------------------------------
 
 const CASABLANCA = { latitude: 33.5731, longitude: -7.5898 };
+
+// مفتاح حفظ موقع الصلاة: يُحفظ مرة واحدة ويُستعمل في كل فتح،
+// ولا يُحدَّث إلا إذا ضغط المستخدم «تحديث موقعي» أو اختار مدينة أخرى.
+const SALAH_LOCATION_KEY = 'salah-location-v1';
+
+// مدن مغربية بإحداثيات مراكزها لحساب مواقيت الصلاة فيها
+const MOROCCAN_CITIES = [
+  { name: 'الدار البيضاء', latitude: 33.5731, longitude: -7.5898 },
+  { name: 'الرباط', latitude: 34.0209, longitude: -6.8416 },
+  { name: 'سلا', latitude: 34.0531, longitude: -6.7985 },
+  { name: 'تمارة', latitude: 33.9287, longitude: -6.9067 },
+  { name: 'مراكش', latitude: 31.6295, longitude: -7.9811 },
+  { name: 'فاس', latitude: 34.0181, longitude: -5.0078 },
+  { name: 'مكناس', latitude: 33.8935, longitude: -5.5547 },
+  { name: 'طنجة', latitude: 35.7595, longitude: -5.8340 },
+  { name: 'تطوان', latitude: 35.5889, longitude: -5.3626 },
+  { name: 'أكادير', latitude: 30.4278, longitude: -9.5981 },
+  { name: 'وجدة', latitude: 34.6814, longitude: -1.9086 },
+  { name: 'القنيطرة', latitude: 34.2610, longitude: -6.5802 },
+  { name: 'المحمدية', latitude: 33.6866, longitude: -7.3829 },
+  { name: 'الجديدة', latitude: 33.2316, longitude: -8.5007 },
+  { name: 'آسفي', latitude: 32.2994, longitude: -9.2372 },
+  { name: 'خريبكة', latitude: 32.8811, longitude: -6.9063 },
+  { name: 'بني ملال', latitude: 32.3373, longitude: -6.3498 },
+  { name: 'العيون', latitude: 27.1253, longitude: -13.1625 },
+  { name: 'الداخلة', latitude: 23.6848, longitude: -15.9579 },
+  { name: 'الحسيمة', latitude: 35.2517, longitude: -3.9372 },
+  { name: 'الناظور', latitude: 35.1688, longitude: -2.9335 },
+  { name: 'العرائش', latitude: 35.1932, longitude: -6.1557 },
+  { name: 'القصر الكبير', latitude: 35.0012, longitude: -5.9039 },
+  { name: 'شفشاون', latitude: 35.1688, longitude: -5.2636 },
+  { name: 'وزان', latitude: 34.8006, longitude: -5.5786 },
+  { name: 'تازة', latitude: 34.2100, longitude: -4.0100 },
+  { name: 'إفران', latitude: 33.5228, longitude: -5.1106 },
+  { name: 'ميدلت', latitude: 32.6852, longitude: -4.7450 },
+  { name: 'الرشيدية', latitude: 31.9314, longitude: -4.4244 },
+  { name: 'ورزازات', latitude: 30.9335, longitude: -6.9370 },
+  { name: 'زاكورة', latitude: 30.3324, longitude: -5.8384 },
+  { name: 'تارودانت', latitude: 30.4703, longitude: -8.8767 },
+  { name: 'تزنيت', latitude: 29.6974, longitude: -9.7316 },
+  { name: 'كلميم', latitude: 28.9870, longitude: -10.0574 },
+  { name: 'طانطان', latitude: 28.4378, longitude: -11.1032 },
+  { name: 'بوجدور', latitude: 26.1225, longitude: -14.4845 },
+  { name: 'السمارة', latitude: 26.7391, longitude: -11.6707 },
+  { name: 'بركان', latitude: 34.9200, longitude: -2.3200 },
+  { name: 'جرادة', latitude: 34.3100, longitude: -2.1600 },
+  { name: 'تاوريرت', latitude: 34.4100, longitude: -2.8900 },
+  { name: 'فكيك', latitude: 32.1167, longitude: -1.2333 },
+  { name: 'سطات', latitude: 33.0010, longitude: -7.6167 },
+  { name: 'برشيد', latitude: 33.2650, longitude: -7.5870 },
+  { name: 'بنسليمان', latitude: 33.6180, longitude: -7.1180 },
+  { name: 'الصخيرات', latitude: 33.8527, longitude: -7.0314 },
+  { name: 'بوزنيقة', latitude: 33.7897, longitude: -7.1587 },
+  { name: 'الخميسات', latitude: 33.8240, longitude: -6.0650 },
+  { name: 'سيدي قاسم', latitude: 34.2210, longitude: -5.7070 },
+  { name: 'سيدي سليمان', latitude: 34.2614, longitude: -5.9260 },
+  { name: 'اليوسفية', latitude: 32.2500, longitude: -8.5333 },
+  { name: 'شيشاوة', latitude: 31.5383, longitude: -8.7631 },
+  { name: 'قلعة السراغنة', latitude: 32.0583, longitude: -7.4083 },
+  { name: 'الفقيه بن صالح', latitude: 32.5000, longitude: -6.6833 },
+  { name: 'خنيفرة', latitude: 32.9400, longitude: -5.6700 },
+  { name: 'أزيلال', latitude: 31.9667, longitude: -6.5667 },
+  { name: 'الحاجب', latitude: 33.6833, longitude: -5.3667 },
+  { name: 'صفرو', latitude: 33.8333, longitude: -4.8333 },
+  { name: 'جرسيف', latitude: 34.2333, longitude: -3.3500 },
+  { name: 'الدريوش', latitude: 35.0167, longitude: -3.4000 },
+  { name: 'الفنيدق', latitude: 35.8500, longitude: -5.3500 },
+  { name: 'المضيق', latitude: 35.6833, longitude: -5.3167 },
+  { name: 'أصيلة', latitude: 35.4667, longitude: -6.0333 },
+  { name: 'أزمور', latitude: 33.2833, longitude: -8.3500 },
+  { name: 'سيدي بنور', latitude: 32.6500, longitude: -8.4333 },
+  { name: 'وادي زم', latitude: 32.8667, longitude: -6.5667 },
+  { name: 'أبي الجعد', latitude: 32.7500, longitude: -6.4000 },
+  { name: 'قصبة تادلة', latitude: 32.6000, longitude: -6.2667 },
+  { name: 'دمنات', latitude: 31.7333, longitude: -7.0000 },
+  { name: 'إمنتانوت', latitude: 31.1667, longitude: -8.8500 },
+  { name: 'أولاد تايمة', latitude: 30.4167, longitude: -9.2167 },
+  { name: 'بيوكرى', latitude: 30.2500, longitude: -9.4667 },
+  { name: 'إنزكان', latitude: 30.3667, longitude: -9.5333 },
+  { name: 'الصويرة', latitude: 31.5085, longitude: -9.7595 },
+  { name: 'تنغير', latitude: 31.5167, longitude: -5.5333 },
+  { name: 'أرفود', latitude: 31.4333, longitude: -4.2333 },
+  { name: 'الريصاني', latitude: 31.2833, longitude: -4.2667 },
+  { name: 'زايو', latitude: 34.9500, longitude: -2.7333 },
+  { name: 'العروي', latitude: 35.0333, longitude: -3.0167 },
+  { name: 'أحفير', latitude: 34.9500, longitude: -2.1000 },
+  { name: 'السعيدية', latitude: 35.0833, longitude: -2.2333 },
+];
+
+// تطبيع عربي للبحث في أسماء المدن
+function normalizeAr(str) {
+  return String(str || '')
+    .replace(/[ً-ٰٟ]/g, '')
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .trim();
+}
+
+async function readSavedLocation() {
+  try {
+    const raw = await AsyncStorage.getItem(SALAH_LOCATION_KEY);
+    if (!raw) return null;
+    const loc = JSON.parse(raw);
+    if (
+      typeof loc?.latitude === 'number' &&
+      typeof loc?.longitude === 'number' &&
+      typeof loc?.label === 'string'
+    ) {
+      return loc;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function saveLocation(loc) {
+  try {
+    await AsyncStorage.setItem(SALAH_LOCATION_KEY, JSON.stringify(loc));
+  } catch (e) {
+    // الحفظ غير متاح: المواقيت تظهر رغم ذلك لهذه المرة
+  }
+}
+
 
 const PRAYERS = [
   { key: 'Fajr', name: 'الفجر', icon: 'ion:partly-sunny', gradient: G.orange },
@@ -168,23 +299,24 @@ export default function SalahScreen() {
   const insets = useSafeAreaInsets();
   const [data, setData] = useState(null);
   const [place, setPlace] = useState('');
+  const [savedLoc, setSavedLoc] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [cityQuery, setCityQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const mounted = useRef(true);
 
-  const load = useCallback(async () => {
+  // جلب المواقيت لموقع محدد (محفوظ أو مدينة مختارة) دون لمس GPS
+  const loadFor = useCallback(async (loc) => {
     setLoading(true);
     setError(false);
     try {
-      const coords = await resolveCoords();
-      const [result, label] = await Promise.all([
-        fetchTimings(coords),
-        placeLabel(coords),
-      ]);
+      const result = await fetchTimings(loc);
       if (!mounted.current) return;
       setData(result);
-      setPlace(label);
+      setPlace(loc.label);
+      setSavedLoc(loc);
     } catch (e) {
       if (mounted.current) setError(true);
     } finally {
@@ -192,15 +324,103 @@ export default function SalahScreen() {
     }
   }, []);
 
+  // عند الفتح: إن وُجد موقع محفوظ يُستعمل مباشرة دون تحديث GPS،
+  // وإلا يُحدَّد الموقع الحالي مرة واحدة ويُحفظ للمرات القادمة.
+  const init = useCallback(async () => {
+    const saved = await readSavedLocation();
+    if (saved) {
+      loadFor(saved);
+      return;
+    }
+    setLoading(true);
+    setError(false);
+    try {
+      const coords = await resolveCoords();
+      const label = await placeLabel(coords);
+      const loc = {
+        mode: coords.isDefault ? 'default' : 'gps',
+        label,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        savedAt: Date.now(),
+      };
+      await saveLocation(loc);
+      loadFor(loc);
+    } catch (e) {
+      if (mounted.current) {
+        setError(true);
+        setLoading(false);
+      }
+    }
+  }, [loadFor]);
+
+  // تحديث الموقع الحالي بطلب صريح من المستخدم فقط، ثم حفظ النتيجة
+  const refreshLocation = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      const coords = await resolveCoords();
+      const label = await placeLabel(coords);
+      const loc = {
+        mode: coords.isDefault ? 'default' : 'gps',
+        label,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        savedAt: Date.now(),
+      };
+      await saveLocation(loc);
+      loadFor(loc);
+    } catch (e) {
+      if (mounted.current) {
+        setError(true);
+        setLoading(false);
+      }
+    }
+  }, [loadFor]);
+
+  // اختيار مدينة مغربية: تُحفظ وتصبح هي موقع المواقيت حتى يغيّرها المستخدم
+  const chooseCity = useCallback(
+    async (city) => {
+      const loc = {
+        mode: 'city',
+        label: `${city.name}، المغرب`,
+        cityName: city.name,
+        latitude: city.latitude,
+        longitude: city.longitude,
+        savedAt: Date.now(),
+      };
+      setPickerOpen(false);
+      setCityQuery('');
+      await saveLocation(loc);
+      loadFor(loc);
+    },
+    [loadFor]
+  );
+
+  const retry = useCallback(() => {
+    if (savedLoc) loadFor(savedLoc);
+    else init();
+  }, [savedLoc, loadFor, init]);
+
   useEffect(() => {
     mounted.current = true;
-    load();
+    init();
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => {
       mounted.current = false;
       clearInterval(id);
     };
-  }, [load]);
+  }, [init]);
+
+  const filteredCities = MOROCCAN_CITIES.filter((c) =>
+    normalizeAr(c.name).includes(normalizeAr(cityQuery))
+  );
+  const savedDateText = savedLoc?.savedAt
+    ? (() => {
+        const d = new Date(savedLoc.savedAt);
+        return `${num(d.getDate())}/${num(d.getMonth() + 1)}/${num(d.getFullYear())}`;
+      })()
+    : '';
 
   const timings = data?.timings;
   const next = timings ? computeNext(timings, now) : null;
@@ -243,22 +463,122 @@ export default function SalahScreen() {
         </View>
       )}
 
-      {/* Location + refresh */}
+      {/* الموقع المحفوظ + اختيار مدينة / تحديث الموقع */}
       <View style={styles.placeRow}>
         <View style={styles.placeMain}>
           <Icon name="ion:location" size={18} color={C.goldLight} />
-          <Text style={styles.place} numberOfLines={1}>
-            {place || 'جارٍ تحديد الموقع…'}
-          </Text>
+          <View style={styles.placeTexts}>
+            <Text style={styles.place} numberOfLines={1}>
+              {place || 'جارٍ تحديد الموقع…'}
+            </Text>
+            {!!savedLoc && (
+              <Text style={styles.placeSub} numberOfLines={1}>
+                {savedLoc.mode === 'city'
+                  ? 'مدينة مختارة ومحفوظة'
+                  : savedLoc.mode === 'default'
+                    ? 'موقع افتراضي محفوظ'
+                    : 'موقعك الحالي محفوظ'}
+                {savedDateText ? ` • حُفظ في ${savedDateText}` : ''}
+              </Text>
+            )}
+          </View>
         </View>
-        {loading ? (
+        {loading && (
           <View style={styles.refreshLoading}>
             <ActivityIndicator color={C.gold} size="small" />
           </View>
-        ) : (
-          <IconButton icon="ion:refresh" onPress={load} label="تحديث الموقع" />
         )}
       </View>
+      <View style={styles.placeActions}>
+        <PrimaryButton
+          title="اختيار المدينة "
+          icon="ion:business"
+          onPress={() => setPickerOpen(true)}
+          style={styles.placeActionBtn}
+        />
+        <OutlineButton
+          title="تحديث موقعي"
+          icon="ion:navigate"
+          onPress={refreshLocation}
+          style={styles.placeActionBtn}
+        />
+      </View>
+
+      {/* نافذة اختيار المدينة */}
+      <Modal
+        visible={pickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPickerOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[styles.modalSheet, { paddingBottom: 16 + insets.bottom }]}
+          >
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleWrap}>
+                <Text style={styles.modalTitle}>اختر مدينة مغربية</Text>
+                <Text style={styles.modalSub}>
+                  {num(MOROCCAN_CITIES.length)} مدينة • اختيارك يُحفظ تلقائياً
+                </Text>
+              </View>
+              <IconButton
+                icon="ion:close"
+                onPress={() => setPickerOpen(false)}
+                label="إغلاق"
+              />
+            </View>
+            <SearchBar
+              value={cityQuery}
+              onChangeText={setCityQuery}
+              placeholder="ابحث عن مدينة…"
+              style={styles.citySearch}
+            />
+            <ScrollView
+              style={styles.cityList}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filteredCities.map((city) => {
+                const selected =
+                  savedLoc?.mode === 'city' && savedLoc?.cityName === city.name;
+                return (
+                  <Pressable
+                    key={city.name}
+                    onPress={() => chooseCity(city)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [
+                      styles.cityRow,
+                      selected && styles.cityRowSelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Icon
+                      name="ion:location-outline"
+                      size={18}
+                      color={selected ? C.goldLight : C.faint}
+                    />
+                    <Text
+                      style={[styles.cityName, selected && styles.cityNameSelected]}
+                    >
+                      {city.name}
+                    </Text>
+                    {selected && (
+                      <Icon name="ion:checkmark-circle" size={20} color={C.gold} />
+                    )}
+                  </Pressable>
+                );
+              })}
+              {filteredCities.length === 0 && (
+                <Text style={styles.cityEmpty}>
+                  لا توجد مدينة بهذا الاسم، جرّب كتابة أخرى.
+                </Text>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Loading */}
       {loading && !data && <LoadingState message="جارٍ تحميل مواقيت الصلاة…" />}
@@ -267,7 +587,7 @@ export default function SalahScreen() {
       {error && !loading && (
         <ErrorState
           message="تعذّر تحميل مواقيت الصلاة. تحقق من الاتصال بالإنترنت ثم حاول مجدداً."
-          onRetry={load}
+          onRetry={retry}
         />
       )}
 
@@ -407,7 +727,7 @@ const styles = StyleSheet.create({
     borderRadius: R.lg,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    marginBottom: 16,
+    marginBottom: 10,
     ...shadowSoft,
   },
   placeMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -421,6 +741,62 @@ const styles = StyleSheet.create({
     backgroundColor: C.surface,
     borderWidth: 1,
     borderColor: C.borderSoft,
+  },
+
+  placeTexts: { flex: 1 },
+  placeSub: { fontFamily: F.cairo, fontSize: 12, color: C.faint, marginTop: 1, ...rtl },
+  placeActions: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  placeActionBtn: { flex: 1 },
+  pressed: { opacity: 0.75 },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: C.bg,
+    borderTopWidth: 1,
+    borderColor: C.borderSoft,
+    borderTopLeftRadius: R.xl,
+    borderTopRightRadius: R.xl,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    maxHeight: '86%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  modalTitleWrap: { flex: 1 },
+  modalTitle: { fontFamily: F.amiri, fontSize: 26, lineHeight: 38, color: C.cream, ...rtl },
+  modalSub: { fontFamily: F.cairo, fontSize: 12, color: C.faint, ...rtl },
+  citySearch: { marginBottom: 10 },
+  cityList: { flexGrow: 0 },
+  cityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  cityRowSelected: { borderColor: C.gold, backgroundColor: C.surface2 },
+  cityName: { flex: 1, fontFamily: F.cairoBold, fontSize: 16, color: C.text, ...rtl },
+  cityNameSelected: { color: C.goldLight },
+  cityEmpty: {
+    fontFamily: F.cairo,
+    fontSize: 14,
+    color: C.muted,
+    textAlign: 'center',
+    paddingVertical: 24,
   },
 
   spotlight: {

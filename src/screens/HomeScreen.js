@@ -24,6 +24,10 @@ import quotesData from '../data/quotesAll.json';
 
 const CASABLANCA = { latitude: 33.5731, longitude: -7.5898 };
 
+// نفس مفتاح الحفظ المستعمل في قسم الصلاة: الموقع أو المدينة المحفوظة هناك
+// هي التي تُستعمل هنا في «الصلاة القادمة»، ولا تتغير إلا من قسم الصلاة.
+const SALAH_LOCATION_KEY = 'salah-location-v1';
+
 const PRAYERS = [
   { key: 'Fajr', name: 'الفجر' },
   { key: 'Dhuhr', name: 'الظهر' },
@@ -92,6 +96,39 @@ async function resolveCoords() {
   }
 }
 
+async function readSavedLocation() {
+  try {
+    const raw = await AsyncStorage.getItem(SALAH_LOCATION_KEY);
+    if (!raw) return null;
+    const loc = JSON.parse(raw);
+    if (
+      typeof loc?.latitude === 'number' &&
+      typeof loc?.longitude === 'number' &&
+      typeof loc?.label === 'string'
+    ) {
+      return loc;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function placeLabel(coords) {
+  if (coords.isDefault) return 'الدار البيضاء (افتراضي)';
+  try {
+    const places = await Location.reverseGeocodeAsync({
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+    });
+    const p = places?.[0];
+    const parts = [p?.city || p?.subregion, p?.region, p?.country].filter(Boolean);
+    return parts.length ? parts.join('، ') : 'موقعك الحالي';
+  } catch (e) {
+    return 'موقعك الحالي';
+  }
+}
+
 async function fetchTimings(coords) {
   const unix = Math.floor(Date.now() / 1000);
   const url =
@@ -111,7 +148,7 @@ async function fetchTimings(coords) {
 
 function NextPrayerCard({ go }) {
   const [timings, setTimings] = useState(null);
-  const [isDefault, setIsDefault] = useState(false);
+  const [place, setPlace] = useState('');
   const [error, setError] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const mounted = useRef(true);
@@ -120,11 +157,28 @@ function NextPrayerCard({ go }) {
     mounted.current = true;
     (async () => {
       try {
-        const coords = await resolveCoords();
-        const t = await fetchTimings(coords);
+        // الموقع المحفوظ من قسم الصلاة أولاً، دون أي تحديث GPS.
+        // لا يُحدَّد الموقع الحالي إلا أول مرة إذا لم يوجد حفظ بعد،
+        // ثم يُحفظ بنفس الصيغة ليتشاركه قسما الرئيسية والصلاة.
+        let loc = await readSavedLocation();
+        if (!loc) {
+          const coords = await resolveCoords();
+          const label = await placeLabel(coords);
+          loc = {
+            mode: coords.isDefault ? 'default' : 'gps',
+            label,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            savedAt: Date.now(),
+          };
+          AsyncStorage.setItem(SALAH_LOCATION_KEY, JSON.stringify(loc)).catch(
+            () => {}
+          );
+        }
+        const t = await fetchTimings(loc);
         if (!mounted.current) return;
         setTimings(t);
-        setIsDefault(coords.isDefault);
+        setPlace(loc.label);
       } catch (e) {
         if (mounted.current) setError(true);
       }
@@ -159,7 +213,7 @@ function NextPrayerCard({ go }) {
               <View style={styles.placeRow}>
                 <Icon name="ion:location" size={13} color="rgba(255,255,255,0.85)" />
                 <Text style={styles.prayerCardPlace}>
-                  {isDefault ? 'الدار البيضاء (افتراضي)' : 'موقعك الحالي'}
+                  {place || 'جارٍ تحديد الموقع…'}
                 </Text>
               </View>
             </View>

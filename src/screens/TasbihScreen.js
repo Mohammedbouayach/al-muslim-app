@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -11,7 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { C, F, G, R, shadow, shadowSoft, arNum } from '../theme';
+import { C, F, G, R, shadow, shadowSoft } from '../theme';
+import { num } from '../utils/numbers';
 import {
   Icon,
   IconMedallion,
@@ -19,6 +21,15 @@ import {
   Chip,
   OutlineButton,
 } from '../components/ui';
+
+// المسبحة العائمة فوق التطبيقات الأخرى (أندرويد فقط، لا تعمل في Expo Go)
+let TasbihOverlay = null;
+try {
+  // eslint-disable-next-line global-require
+  TasbihOverlay = require('../../modules/tasbih-overlay/src/TasbihOverlayModule').default;
+} catch (e) {
+  TasbihOverlay = null;
+}
 
 // ---------------------------------------------------------------------------
 // Constants & helpers
@@ -40,10 +51,19 @@ const ADHKAR = [
 
 // target: null = open-ended (مفتوح)
 const TARGETS = [
-  { value: 33, label: '٣٣' },
-  { value: 99, label: '٩٩' },
-  { value: 100, label: '١٠٠' },
+  { value: 33, label: '33' },
+  { value: 99, label: '99' },
+  { value: 100, label: '100' },
   { value: null, label: 'مفتوح' },
+];
+
+// ألوان الخرز المتاحة، اختيار المستخدم يُحفظ
+const BEAD_COLORS = [
+  { key: 'gold', name: 'ذهبي', lit: '#f59e0b', light: '#fbbf24' },
+  { key: 'emerald', name: 'زمردي', lit: '#059669', light: '#34d399' },
+  { key: 'ruby', name: 'ياقوتي', lit: '#e11d48', light: '#fb7185' },
+  { key: 'sapphire', name: 'ياقوت أزرق', lit: '#2563eb', light: '#60a5fa' },
+  { key: 'amethyst', name: 'جمشتي', lit: '#9333ea', light: '#c084fc' },
 ];
 
 function todayKey() {
@@ -74,10 +94,20 @@ export default function TasbihScreen() {
   const [rounds, setRounds] = useState(0); // completed rounds, all time
   const [todayTotal, setTodayTotal] = useState(0);
   const [allTotal, setAllTotal] = useState(0);
+  const [beadColorKey, setBeadColorKey] = useState('gold');
+  const [hapticsOn, setHapticsOn] = useState(true);
+  const [customAdhkar, setCustomAdhkar] = useState([]);
+  const [newDhikr, setNewDhikr] = useState('');
+  const [perDhikr, setPerDhikr] = useState({});
+  const [overlayOn, setOverlayOn] = useState(false);
+  const [overlayMsg, setOverlayMsg] = useState('');
   const loadedRef = useRef(false);
   const roundCountedRef = useRef(false); // current round already added to `rounds`
 
-  const dhikr = ADHKAR[dhikrIndex] || ADHKAR[0];
+  const allAdhkar = [...ADHKAR, ...customAdhkar];
+  const dhikr = allAdhkar[dhikrIndex] || ADHKAR[0];
+  const beadColor =
+    BEAD_COLORS.find((c) => c.key === beadColorKey) || BEAD_COLORS[0];
   const completed = target !== null && count >= target;
 
   // ---- restore stats + session ---------------------------------------------
@@ -92,11 +122,36 @@ export default function TasbihScreen() {
           if (s.date === todayKey() && Number.isFinite(s.todayTotal)) {
             setTodayTotal(s.todayTotal);
           }
-          if (Number.isInteger(s.dhikrIndex) && ADHKAR[s.dhikrIndex]) {
+          if (Array.isArray(s.customAdhkar)) {
+            setCustomAdhkar(s.customAdhkar.filter((d) => typeof d === 'string' && d));
+          }
+          if (Number.isInteger(s.dhikrIndex) && s.dhikrIndex >= 0) {
             setDhikrIndex(s.dhikrIndex);
           }
+          if (BEAD_COLORS.some((c) => c.key === s.beadColorKey)) {
+            setBeadColorKey(s.beadColorKey);
+          }
+          if (typeof s.hapticsOn === 'boolean') setHapticsOn(s.hapticsOn);
+          if (s.perDhikr && typeof s.perDhikr === 'object') setPerDhikr(s.perDhikr);
           if (s.target === null || [33, 99, 100].includes(s.target)) setTarget(s.target);
           if (Number.isFinite(s.count) && s.count >= 0) setCount(s.count);
+        }
+        // مزامنة عدّ المسبحة العائمة: ما سُبّح خارج التطبيق يُضاف للإحصائيات
+        if (TasbihOverlay) {
+          try {
+            const st = TasbihOverlay.getState();
+            setOverlayOn(!!st.running);
+            const delta = (st.count || 0) - (st.baseline || 0);
+            if (delta > 0) {
+              setTodayTotal((t) => t + delta);
+              setAllTotal((t) => t + delta);
+              if (st.dhikr) {
+                setPerDhikr((p) => ({ ...p, [st.dhikr]: (p[st.dhikr] || 0) + delta }));
+              }
+              setCount(st.count);
+              TasbihOverlay.markSynced(st.count);
+            }
+          } catch (e) {}
         }
       } catch (e) {
         // corrupted/unavailable storage — start fresh
@@ -119,43 +174,56 @@ export default function TasbihScreen() {
         dhikrIndex,
         target,
         count,
+        beadColorKey,
+        hapticsOn,
+        customAdhkar,
+        perDhikr,
       })
     ).catch(() => {});
-  }, [todayTotal, allTotal, rounds, dhikrIndex, target, count]);
+    }, [todayTotal, allTotal, rounds, dhikrIndex, target, count, beadColorKey, hapticsOn, customAdhkar, perDhikr]);
 
   // ---- actions ----------------------------------------------------------------
+  const buzzIf = useCallback(
+    (kind) => {
+      if (hapticsOn) buzz(kind);
+    },
+    [hapticsOn]
+  );
+
   const increment = useCallback(() => {
     const next = count + 1;
     setCount(next);
     setTodayTotal((t) => t + 1);
     setAllTotal((t) => t + 1);
+    setPerDhikr((p) => ({ ...p, [dhikr]: (p[dhikr] || 0) + 1 }));
     if (target !== null && next === target) {
-      buzz('success');
+      buzzIf('success');
       if (!roundCountedRef.current) {
         roundCountedRef.current = true;
         setRounds((r) => r + 1);
       }
     } else if (next % BEADS === 0) {
       // a full circle of beads in open-ended / longer targets
-      buzz('success');
+      buzzIf('success');
     } else {
-      buzz('light');
+      buzzIf('light');
     }
-  }, [count, target]);
+  }, [count, target, dhikr, buzzIf]);
 
   const undo = useCallback(() => {
     if (count <= 0) return;
     setCount(count - 1);
     setTodayTotal((t) => Math.max(0, t - 1));
     setAllTotal((t) => Math.max(0, t - 1));
-    buzz('light');
-  }, [count]);
+    setPerDhikr((p) => ({ ...p, [dhikr]: Math.max(0, (p[dhikr] || 0) - 1) }));
+    buzzIf('light');
+  }, [count, dhikr, buzzIf]);
 
   const resetCount = useCallback(() => {
     setCount(0);
     roundCountedRef.current = false;
-    buzz('light');
-  }, []);
+    buzzIf('light');
+  }, [buzzIf]);
 
   const pickDhikr = useCallback((i) => {
     setDhikrIndex(i);
@@ -168,6 +236,74 @@ export default function TasbihScreen() {
     setCount(0);
     roundCountedRef.current = false;
   }, []);
+
+  const nextDhikr = useCallback(() => {
+    setDhikrIndex((i) => (i + 1) % allAdhkar.length);
+    setCount(0);
+    roundCountedRef.current = false;
+  }, [allAdhkar.length]);
+
+  const addCustomDhikr = useCallback(() => {
+    const text = newDhikr.trim();
+    if (!text || allAdhkar.includes(text)) return;
+    const nextList = [...customAdhkar, text];
+    setCustomAdhkar(nextList);
+    setDhikrIndex(ADHKAR.length + nextList.length - 1);
+    setCount(0);
+    roundCountedRef.current = false;
+    setNewDhikr('');
+  }, [newDhikr, customAdhkar, allAdhkar]);
+
+  const removeCustomDhikr = useCallback(
+    (text) => {
+      setCustomAdhkar((list) => list.filter((d) => d !== text));
+      setDhikrIndex(0);
+      setCount(0);
+      roundCountedRef.current = false;
+    },
+    []
+  );
+
+  const toggleOverlay = useCallback(() => {
+    if (!TasbihOverlay) {
+      setOverlayMsg(
+        'المسبحة العائمة تحتاج النسخة المثبّتة من التطبيق بعد إعادة البناء، ولا تعمل في Expo Go.'
+      );
+      return;
+    }
+    try {
+      if (overlayOn) {
+        // مزامنة أخيرة قبل الإيقاف
+        const st = TasbihOverlay.getState();
+        const delta = (st.count || 0) - (st.baseline || 0);
+        if (delta > 0) {
+          setTodayTotal((t) => t + delta);
+          setAllTotal((t) => t + delta);
+          setPerDhikr((p) => ({ ...p, [dhikr]: (p[dhikr] || 0) + delta }));
+          setCount(st.count);
+          TasbihOverlay.markSynced(st.count);
+        }
+        TasbihOverlay.stop();
+        setOverlayOn(false);
+        setOverlayMsg('أُوقفت المسبحة العائمة، وحُفظ عدّك في الإحصائيات.');
+        return;
+      }
+      if (!TasbihOverlay.hasPermission()) {
+        TasbihOverlay.requestPermission();
+        setOverlayMsg(
+          'فعّل إذن «الظهور فوق التطبيقات الأخرى» لتطبيق المسلم في الإعدادات، ثم ارجع واضغط الزر من جديد.'
+        );
+        return;
+      }
+      TasbihOverlay.start(dhikr, count, target || 0, beadColor.lit, hapticsOn);
+      setOverlayOn(true);
+      setOverlayMsg(
+        'المسبحة العائمة تعمل الآن: اخرج لأي تطبيق واضغط الدائرة للتسبيح، اسحبها لتحريكها، واضغط مطولاً لإغلاقها.'
+      );
+    } catch (e) {
+      setOverlayMsg('تعذّر تشغيل المسبحة العائمة في هذه النسخة، أعد بناء التطبيق ثم حاول مجدداً.');
+    }
+  }, [overlayOn, dhikr, count, target, beadColor, hapticsOn]);
 
   // ---- beads geometry -----------------------------------------------------------
   // Fixed-size bead circle that also shrinks on short phones; the rest of
@@ -216,7 +352,7 @@ export default function TasbihScreen() {
         style={styles.chipsScroll}
         nestedScrollEnabled
       >
-        {ADHKAR.map((d, i) => {
+        {allAdhkar.map((d, i) => {
           const active = i === dhikrIndex;
           return (
             <Pressable
@@ -269,7 +405,7 @@ export default function TasbihScreen() {
         style={[styles.circleWrap, { width: size, height: size }]}
         onPress={increment}
         accessibilityRole="button"
-        accessibilityLabel={`التسبيح: ${dhikr}، العدد ${arNum(count)}`}
+        accessibilityLabel={`التسبيح: ${dhikr}، العدد ${num(count)}`}
       >
         <View style={[styles.beadRing, { width: size, height: size, borderRadius: size / 2 }]} />
         {beads.map((pos, i) => (
@@ -278,8 +414,13 @@ export default function TasbihScreen() {
             style={[
               styles.bead,
               { left: pos.left, top: pos.top, width: beadSize, height: beadSize },
-              i < lit ? styles.beadLit : styles.beadDim,
-              i === lit - 1 && styles.beadCurrent,
+              i < lit
+                ? { backgroundColor: beadColor.lit, borderColor: beadColor.light }
+                : styles.beadDim,
+              i === lit - 1 && [
+                styles.beadCurrent,
+                { backgroundColor: beadColor.light },
+              ],
             ]}
           />
         ))}
@@ -291,24 +432,43 @@ export default function TasbihScreen() {
         >
           <Text style={styles.dhikrText}>{dhikr}</Text>
           <Text style={[styles.countText, completed && styles.countTextDone]}>
-            {arNum(count)}
+            {num(count)}
           </Text>
           {completed ? (
             <View style={styles.countSubRow}>
               <Icon name="ion:checkmark-circle" size={16} color="#fff" />
               <Text style={[styles.countSub, styles.countSubDone]}>
-                أتممت {arNum(target)}
+                أتممت {num(target)}
               </Text>
             </View>
           ) : (
             <Text style={styles.countSub}>
               {target !== null
-                ? `من ${arNum(target)} • المتبقّي ${arNum(target - count)}`
+                ? `من ${num(target)} • المتبقّي ${num(target - count)}`
                 : 'عدّ مفتوح بلا هدف'}
             </Text>
           )}
         </LinearGradient>
       </Pressable>
+
+      {target !== null && (
+        <View style={styles.progressWrap}>
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.min(100, Math.round((count / target) * 100))}%`,
+                  backgroundColor: beadColor.lit,
+                },
+              ]}
+            />
+          </View>
+          <Text style={styles.progressText}>
+            {num(Math.min(100, Math.round((count / target) * 100)))}٪ من الهدف
+          </Text>
+        </View>
+      )}
 
       {completed ? (
         <LinearGradient
@@ -320,7 +480,7 @@ export default function TasbihScreen() {
           <View style={styles.doneRow}>
             <Icon name="ion:checkmark-circle" size={24} color="#fff" />
             <Text style={styles.doneText}>
-              أتممت {arNum(target)} مرة من «{dhikr}» — تقبّل الله منك
+              أتممت {num(target)} مرة من «{dhikr}» — تقبّل الله منك
             </Text>
           </View>
           <Pressable
@@ -331,6 +491,15 @@ export default function TasbihScreen() {
           >
             <Icon name="ion:refresh" size={17} color="#052e1b" />
             <Text style={styles.newRoundText}>بدء جولة جديدة</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.nextDhikrBtn, pressed && styles.pressed]}
+            onPress={nextDhikr}
+            accessibilityRole="button"
+            accessibilityLabel="الذكر التالي"
+          >
+            <Icon name="ion:arrow-back" size={17} color="#fff" />
+            <Text style={styles.nextDhikrText}>الذكر التالي</Text>
           </Pressable>
         </LinearGradient>
       ) : (
@@ -351,21 +520,112 @@ export default function TasbihScreen() {
         <OutlineButton title="تصفير العدّاد" icon="ion:refresh" onPress={resetCount} />
       </View>
 
+      {/* المسبحة العائمة فوق التطبيقات الأخرى */}
+      <View style={styles.settingsBox}>
+        <Text style={styles.settingsLabel}>المسبحة العائمة خارج التطبيق</Text>
+        <Text style={styles.overlayHint}>
+          دائرة صغيرة تبقى فوق التطبيقات الأخرى: اضغطها للتسبيح أثناء تصفحك،
+          اسحبها لأي مكان، واضغط مطولاً لإغلاقها. عدّك يُحفظ في إحصائياتك.
+        </Text>
+        <OutlineButton
+          title={overlayOn ? 'إيقاف المسبحة العائمة' : 'تشغيل المسبحة العائمة'}
+          icon={overlayOn ? 'ion:stop-circle' : 'ion:play-circle'}
+          onPress={toggleOverlay}
+        />
+        {!!overlayMsg && <Text style={styles.overlayMsg}>{overlayMsg}</Text>}
+      </View>
+
+      {/* لون الخرز والاهتزاز */}
+      <View style={styles.settingsBox}>
+        <View style={styles.settingsRow}>
+          <Text style={styles.settingsLabel}>لون الخرز</Text>
+          <View style={styles.colorRow}>
+            {BEAD_COLORS.map((c) => (
+              <Pressable
+                key={c.key}
+                onPress={() => setBeadColorKey(c.key)}
+                accessibilityRole="button"
+                accessibilityLabel={`لون ${c.name}`}
+                accessibilityState={{ selected: beadColorKey === c.key }}
+                style={({ pressed }) => [
+                  styles.colorDot,
+                  { backgroundColor: c.lit },
+                  beadColorKey === c.key && styles.colorDotActive,
+                  pressed && styles.pressed,
+                ]}
+              />
+            ))}
+          </View>
+        </View>
+        <View style={styles.settingsRow}>
+          <Text style={styles.settingsLabel}>الاهتزاز عند العدّ</Text>
+          <Chip
+            label={hapticsOn ? 'مفعّل' : 'معطّل'}
+            icon={hapticsOn ? 'ion:checkmark-circle' : 'ion:close-circle'}
+            active={hapticsOn}
+            onPress={() => setHapticsOn((v) => !v)}
+          />
+        </View>
+        {!!perDhikr[dhikr] && (
+          <Text style={styles.perDhikrText}>
+            مجموع «{dhikr}» منذ البداية: {num(perDhikr[dhikr])} مرة
+          </Text>
+        )}
+      </View>
+
+      {/* ذكر خاص بالمستخدم */}
+      <View style={styles.customBox}>
+        <Text style={styles.settingsLabel}>أضف ذكرك الخاص</Text>
+        <View style={styles.customRow}>
+          <TextInput
+            value={newDhikr}
+            onChangeText={setNewDhikr}
+            placeholder="اكتب الذكر هنا…"
+            placeholderTextColor={C.faint}
+            style={styles.customInput}
+            textAlign="right"
+            returnKeyType="done"
+            onSubmitEditing={addCustomDhikr}
+          />
+          <OutlineButton title="إضافة" icon="ion:add" onPress={addCustomDhikr} />
+        </View>
+        {customAdhkar.length > 0 && (
+          <View style={styles.customList}>
+            {customAdhkar.map((d) => (
+              <View key={d} style={styles.customItem}>
+                <Text style={styles.customItemText} numberOfLines={1}>
+                  {d}
+                </Text>
+                <Pressable
+                  onPress={() => removeCustomDhikr(d)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`حذف ${d}`}
+                  hitSlop={8}
+                  style={({ pressed }) => pressed && styles.pressed}
+                >
+                  <Icon name="ion:trash-outline" size={18} color={C.rose} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+
       {/* Stats */}
       <View style={styles.statsRow}>
         <View style={styles.statBox}>
           <IconMedallion icon="ion:calendar" gradient={G.sky} size={40} iconSize={20} />
-          <Text style={styles.statValue}>{arNum(todayTotal)}</Text>
+          <Text style={styles.statValue}>{num(todayTotal)}</Text>
           <Text style={styles.statLabel}>تسبيحة اليوم</Text>
         </View>
         <View style={styles.statBox}>
           <IconMedallion icon="ion:trophy" gradient={G.gold} size={40} iconSize={20} />
-          <Text style={styles.statValue}>{arNum(rounds)}</Text>
+          <Text style={styles.statValue}>{num(rounds)}</Text>
           <Text style={styles.statLabel}>جولة مكتملة</Text>
         </View>
         <View style={styles.statBox}>
           <IconMedallion icon="mci:counter" gradient={G.teal} size={40} iconSize={20} />
-          <Text style={styles.statValue}>{arNum(allTotal)}</Text>
+          <Text style={styles.statValue}>{num(allTotal)}</Text>
           <Text style={styles.statLabel}>المجموع الكلّي</Text>
         </View>
       </View>
@@ -522,6 +782,139 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   controlDisabled: { opacity: 0.35 },
+  progressWrap: { alignSelf: 'stretch', marginBottom: 14 },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: C.surface2,
+    borderWidth: 1,
+    borderColor: C.border,
+    overflow: 'hidden',
+    flexDirection: 'row',
+  },
+  progressFill: { height: '100%', borderRadius: 4 },
+  progressText: {
+    fontFamily: F.cairo,
+    fontSize: 12,
+    color: C.muted,
+    textAlign: 'center',
+    marginTop: 5,
+  },
+  nextDhikrBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.55)',
+    borderRadius: R.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+  },
+  nextDhikrText: { fontFamily: F.cairoBold, fontSize: 14, color: '#fff' },
+  settingsBox: {
+    alignSelf: 'stretch',
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 12,
+    gap: 12,
+    ...shadowSoft,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  settingsLabel: {
+    fontFamily: F.cairoBold,
+    fontSize: 14,
+    color: C.text,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  colorRow: { flexDirection: 'row', gap: 9 },
+  colorDot: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorDotActive: { borderColor: C.cream, transform: [{ scale: 1.12 }] },
+  perDhikrText: {
+    fontFamily: F.cairo,
+    fontSize: 13,
+    color: C.goldLight,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+  },
+  customBox: {
+    alignSelf: 'stretch',
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 12,
+    gap: 10,
+    ...shadowSoft,
+  },
+  customRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  customInput: {
+    flex: 1,
+    minHeight: 46,
+    backgroundColor: C.surface2,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: R.md,
+    paddingHorizontal: 12,
+    fontFamily: F.cairo,
+    fontSize: 15,
+    color: C.text,
+  },
+  customList: { gap: 8 },
+  customItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: C.surface2,
+    borderRadius: R.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  customItemText: {
+    flex: 1,
+    fontFamily: F.amiri,
+    fontSize: 17,
+    color: C.text,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+
+  overlayHint: {
+    fontFamily: F.cairo,
+    fontSize: 13,
+    lineHeight: 21,
+    color: C.muted,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  overlayMsg: {
+    fontFamily: F.cairoBold,
+    fontSize: 13,
+    lineHeight: 21,
+    color: C.goldLight,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+  },
+
   statsRow: {
     flexDirection: 'row',
     gap: 10,
