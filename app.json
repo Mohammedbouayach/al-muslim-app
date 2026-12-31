@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundColor": "#0c0a09",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "com.almuslim.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "VIBRATE",
+        "POST_NOTIFICATIONS"
+      ],
+      "versionCode": 1
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.almuslim.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "يستخدم موقعك لحساب أوقات الصلاة في مدينتك."
+      },
+      "supportsTablet": true
+    },
+    "name": "المسلم",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "يستخدم موقعك لحساب أوقات الصلاة في مدينتك."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-notifications"
+    ],
+    "scheme": "almuslim",
+    "slug": "al-muslim",
+    "splash": {
+      "backgroundColor": "#0c0a09",
+      "image": "./assets/splash.png",
+      "resizeMode": "contain"
+    },
+    "userInterfaceStyle": "dark",
+    "version": "1.3.0",
+    "notification": {
+      "icon": "./assets/icon.png",
+      "color": "#d97706"
+    }
+  }
+}
