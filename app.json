@@ -11,7 +11,12 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "VIBRATE",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "versionCode": 1
     },
@@ -54,6 +59,11 @@
     "notification": {
       "icon": "./assets/icon.png",
       "color": "#d97706"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "9e96e1d8-3d87-49f6-a564-1d19f141a847"
+      }
     }
   }
 }
