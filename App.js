@@ -16,6 +16,7 @@ import AzekarScreen from './src/screens/AzekarScreen';
 import TasbihScreen from './src/screens/TasbihScreen';
 import MoreScreen from './src/screens/MoreScreen';
 import { ensureScheduled } from './src/notifications';
+import UpdateNotice from './src/components/UpdateNotice';
 
 I18nManager.allowRTL(true);
 I18nManager.forceRTL(true);
@@ -72,6 +73,7 @@ function AppInner() {
         {tab === 'tasbih' && <TasbihScreen />}
         {tab === 'more' && <MoreScreen route={moreRoute} setRoute={setMoreRoute} go={go} />}
       </View>
+      <UpdateNotice />
       <BlurView intensity={55} tint="dark" style={styles.tabBarBlur}>
         <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           {TABS.map((t) => {
