@@ -332,19 +332,22 @@ export default function QuranScreen() {
   const isBookmarked = bookmarks.includes(page);
 
   // خط يتكيّف تلقائياً حتى تبان الصفحة كاملة بلا تمرير
-  const fitFont = useMemo(() => {
+  const fit = useMemo(() => {
     const chars = ayahs.reduce((n, a) => n + String(a.text || '').length + 6, 0);
     const headers = blocks.filter((b) => b.header).length;
-    const availH = winH - insets.top - insets.bottom - 96 - headers * 92;
-    const availW = winW - 56;
-    const maxF = Math.max(fontSize, 34);
+    const availH = winH - insets.top - insets.bottom - 92 - headers * 92;
+    const availW = winW - 52;
+    const maxF = Math.max(fontSize, 36);
     for (let f = maxF; f >= 15; f -= 0.5) {
-      const perLine = Math.max(18, availW / (f * 0.4));
-      const lines = Math.ceil(chars / perLine);
-      if (lines * f * 1.85 <= availH) return f;
+      const perLine = Math.max(20, availW / (f * 0.3));
+      const lines = Math.max(1, Math.ceil(chars / perLine));
+      if (lines * f * 1.82 <= availH) {
+        return { font: f, lineHeight: Math.min(f * 2.25, availH / lines) };
+      }
     }
-    return 15;
+    return { font: 15, lineHeight: 28 };
   }, [ayahs, blocks, fontSize, winW, winH, insets.top, insets.bottom]);
+  const fitFont = fit.font;
 
   const openTafsir = useCallback(async (a) => {
     setSelectedAyah(a);
@@ -628,7 +631,7 @@ export default function QuranScreen() {
                     return (
                       <View key={`${block.surah?.number}-${bi}`}>
                         {block.header && (
-                          <LinearGradient colors={['#f7ead0', '#ecd9a8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.surahHeader}>
+                          <LinearGradient colors={['#1c1917', '#292524']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.surahHeader}>
                             <View style={styles.surahHeaderRow}>
                               <Icon name="mci:book-open-variant" size={22} color={C.goldDeep} />
                               <Text style={styles.surahHeaderName}>{block.surah?.name}</Text>
@@ -644,7 +647,7 @@ export default function QuranScreen() {
                         {block.header && block.surah?.number !== 1 && block.surah?.number !== 9 && (
                           <Text style={[styles.bismillah, { fontSize: fitFont + 2 }]}>{BISMILLAH}</Text>
                         )}
-                        <Text style={[styles.ayahText, { fontSize: fitFont, lineHeight: Math.round(fitFont * 1.85) }]}>
+                        <Text style={[styles.ayahText, { fontSize: fitFont, lineHeight: Math.round(fit.lineHeight) }]}>
                           {block.ayahs.map((a) => {
                             const text =
                               a.numberInSurah === 1 && a.surah?.number !== 1 && a.surah?.number !== 9
@@ -695,7 +698,6 @@ export default function QuranScreen() {
                     الصفحة {num(page)} من {num(TOTAL_PAGES)}{pageMeta?.juz ? ` • الجزء ${num(pageMeta.juz)}` : ''}
                   </Text>
                 </View>
-                <IconButton icon="ion:eye-off-outline" onPress={() => setOverlay(false)} label="إخفاء الأدوات" size={42} iconSize={20} color={C.cream} />
                 <IconButton
                   icon={isBookmarked ? 'ion:bookmark' : 'ion:bookmark-outline'}
                   onPress={() => toggleBookmark(page)}
@@ -759,17 +761,6 @@ export default function QuranScreen() {
                 </View>
               </View>
             </>
-          )}
-
-          {!overlay && !error && (
-            <Pressable
-              style={[styles.showToolsBtn, { top: insets.top + 10 }]}
-              onPress={() => setOverlay(true)}
-              accessibilityRole="button"
-              accessibilityLabel="إظهار أدوات المصحف"
-            >
-              <Icon name="ion:options-outline" size={20} color={C.goldLight} />
-            </Pressable>
           )}
 
           {selectedAyah && (
@@ -1093,19 +1084,18 @@ const styles = StyleSheet.create({
   speedText: { fontFamily: F.cairoBold, fontSize: 13, color: C.goldLight },
 
   // Reader (full screen)
-  readerRoot: { flex: 1, backgroundColor: C.paper2 },
+  readerRoot: { flex: 1, backgroundColor: '#000' },
   readerState: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: C.bg },
   closeBtn: {
     alignSelf: 'center', marginTop: 16, backgroundColor: C.gold,
     borderRadius: R.pill, paddingHorizontal: 26, paddingVertical: 12,
   },
   closeBtnText: { fontFamily: F.cairoBold, fontSize: 15, color: C.ink },
-  paperOuter: { flex: 1, backgroundColor: C.paper2, padding: 6 },
+  paperOuter: { flex: 1, backgroundColor: '#000', padding: 0 },
   paperInner: {
-    flex: 1, borderRadius: 10, borderWidth: 2, borderColor: C.gold,
-    overflow: 'hidden', backgroundColor: C.paper,
+    flex: 1, overflow: 'hidden', backgroundColor: '#000',
   },
-  paper: { flex: 1, backgroundColor: C.paper },
+  paper: { flex: 1, backgroundColor: '#000' },
   paperContent: { paddingHorizontal: 20, flex: 1, justifyContent: 'space-between' },
   loadingOverlay: { position: 'absolute', left: 14 },
   bookmarkRibbon: { position: 'absolute', right: 16 },
@@ -1114,12 +1104,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10, paddingHorizontal: 14, marginVertical: 12, alignItems: 'center',
   },
   surahHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  surahHeaderName: { fontFamily: F.amiri, fontSize: 27, lineHeight: 36, color: C.ink, textAlign: 'center' },
+  surahHeaderName: { fontFamily: F.amiri, fontSize: 27, lineHeight: 36, color: '#f5f0e6', textAlign: 'center' },
   surahHeaderMeta: { fontFamily: F.cairo, fontSize: 12, color: C.faint, marginTop: 2 },
-  bismillah: { fontFamily: F.amiri, color: C.ink, textAlign: 'center', marginBottom: 10, writingDirection: 'rtl' },
-  ayahText: { fontFamily: F.amiriRegular, color: C.ink, textAlign: 'justify', writingDirection: 'rtl' },
+  bismillah: { fontFamily: F.amiri, color: '#f5f0e6', textAlign: 'center', marginBottom: 10, writingDirection: 'rtl' },
+  ayahText: { fontFamily: F.amiriRegular, color: '#f5f0e6', textAlign: 'justify', writingDirection: 'rtl' },
   ayahMark: { fontFamily: F.amiri, color: C.goldDeep },
-  ayahSelected: { backgroundColor: 'rgba(245,158,11,0.32)' },
+  ayahSelected: { backgroundColor: 'rgba(245,158,11,0.38)', color: '#fff' },
   showToolsBtn: {
     position: 'absolute', left: 14, width: 44, height: 44, borderRadius: 22,
     backgroundColor: 'rgba(12,10,9,0.82)', borderWidth: 1, borderColor: C.borderSoft,
