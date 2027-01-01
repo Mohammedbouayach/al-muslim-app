@@ -24,11 +24,13 @@ import {
 
 // المسبحة العائمة فوق التطبيقات الأخرى (أندرويد فقط، لا تعمل في Expo Go)
 let TasbihOverlay = null;
+let tasbihOverlayError = '';
 try {
   // eslint-disable-next-line global-require
   TasbihOverlay = require('../../modules/tasbih-overlay/src/TasbihOverlayModule').default;
 } catch (e) {
   TasbihOverlay = null;
+  tasbihOverlayError = String(e?.message || e || '');
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +269,7 @@ export default function TasbihScreen() {
   const toggleOverlay = useCallback(() => {
     if (!TasbihOverlay) {
       setOverlayMsg(
-        'المسبحة العائمة تحتاج النسخة المثبّتة من التطبيق بعد إعادة البناء، ولا تعمل في Expo Go.'
+        `المسبحة العائمة تحتاج النسخة المثبّتة من التطبيق بعد إعادة البناء، ولا تعمل في Expo Go. (تشخيص 1: ${tasbihOverlayError || 'المكوّن غير موجود'})`
       );
       return;
     }
