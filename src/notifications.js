@@ -12,9 +12,9 @@
 
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { arNum } from './theme';
+import { DEFAULT_SALAH_LOCATION, readSavedLocation } from './utils/salahLocation';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -218,35 +218,19 @@ async function saveCache(cache) {
 // Coords & timings (نفس منطق SalahScreen/HomeScreen)
 // ---------------------------------------------------------------------------
 
-// لا يطلب إذن الموقع من هنا (حتى لا تظهر نافذة عند فتح التطبيق)؛
-// يستعمل الموقع إن كان الإذن ممنوحاً أصلاً، وإلا الإحداثيات المحفوظة
-// أو الدار البيضاء افتراضياً.
+// لا GPS هنا أبداً: الإشعارات تتبع الموقع المحفوظ من قسم الصلاة كما هو،
+// ولا يتغير إلا عندما يحدّثه المستخدم بنفسه هناك.
 async function resolveCoords(cache) {
-  try {
-    const perm = await Location.getForegroundPermissionsAsync();
-    if (perm?.status === 'granted') {
-      let pos = null;
-      try {
-        pos = await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
-        ]);
-      } catch (e) {
-        pos = await Location.getLastKnownPositionAsync().catch(() => null);
-      }
-      if (pos?.coords) {
-        return {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          isDefault: false,
-        };
-      }
-    }
-  } catch (e) {
-    // نكمل بالبدائل أسفله.
+  const saved = await readSavedLocation().catch(() => null);
+  if (saved) {
+    return { latitude: saved.latitude, longitude: saved.longitude, isDefault: saved.mode === 'default' };
   }
   if (cache.coords && !cache.coords.isDefault) return { ...cache.coords };
-  return { ...CASABLANCA, isDefault: true };
+  return {
+    latitude: DEFAULT_SALAH_LOCATION.latitude,
+    longitude: DEFAULT_SALAH_LOCATION.longitude,
+    isDefault: true,
+  };
 }
 
 function dateKey(d) {

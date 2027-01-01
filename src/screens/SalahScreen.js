@@ -16,6 +16,12 @@ import { C, F, G, R, shadow, shadowSoft } from '../theme';
 import { num } from '../utils/numbers';
 import OccasionsSection from '../components/OccasionsSection';
 import {
+  DEFAULT_SALAH_LOCATION,
+  loadSalahDay,
+  readSavedLocation,
+  saveLocation,
+} from '../utils/salahLocation';
+import {
   Icon,
   IconButton,
   IconMedallion,
@@ -131,31 +137,6 @@ function normalizeAr(str) {
     .trim();
 }
 
-async function readSavedLocation() {
-  try {
-    const raw = await AsyncStorage.getItem(SALAH_LOCATION_KEY);
-    if (!raw) return null;
-    const loc = JSON.parse(raw);
-    if (
-      typeof loc?.latitude === 'number' &&
-      typeof loc?.longitude === 'number' &&
-      typeof loc?.label === 'string'
-    ) {
-      return loc;
-    }
-    return null;
-  } catch (e) {
-    return null;
-  }
-}
-
-async function saveLocation(loc) {
-  try {
-    await AsyncStorage.setItem(SALAH_LOCATION_KEY, JSON.stringify(loc));
-  } catch (e) {
-    // الحفظ غير متاح: المواقيت تظهر رغم ذلك لهذه المرة
-  }
-}
 
 
 const PRAYERS = [
@@ -262,18 +243,6 @@ async function placeLabel(coords) {
   }
 }
 
-async function fetchTimings(coords) {
-  const unix = Math.floor(Date.now() / 1000);
-  const url =
-    `https://api.aladhan.com/v1/timings/${unix}` +
-    `?latitude=${coords.latitude}&longitude=${coords.longitude}&method=2`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const data = json?.data;
-  if (!data?.timings) throw new Error('bad response');
-  return data; // { timings, date, meta }
-}
 
 // ---------------------------------------------------------------------------
 // Salah screen
@@ -309,49 +278,28 @@ export default function SalahScreen() {
 
   // جلب المواقيت لموقع محدد (محفوظ أو مدينة مختارة) دون لمس GPS
   const loadFor = useCallback(async (loc) => {
-    setLoading(true);
+    setPlace(loc.label);
+    setSavedLoc(loc);
     setError(false);
-    try {
-      const result = await fetchTimings(loc);
-      if (!mounted.current) return;
-      setData(result);
-      setPlace(loc.label);
-      setSavedLoc(loc);
-    } catch (e) {
-      if (mounted.current) setError(true);
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
-
-  // عند الفتح: إن وُجد موقع محفوظ يُستعمل مباشرة دون تحديث GPS،
-  // وإلا يُحدَّد الموقع الحالي مرة واحدة ويُحفظ للمرات القادمة.
-  const init = useCallback(async () => {
-    const saved = await readSavedLocation();
-    if (saved) {
-      loadFor(saved);
-      return;
-    }
-    setLoading(true);
-    setError(false);
-    try {
-      const coords = await resolveCoords();
-      const label = await placeLabel(coords);
-      const loc = {
-        mode: coords.isDefault ? 'default' : 'gps',
-        label,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        savedAt: Date.now(),
-      };
-      await saveLocation(loc);
-      loadFor(loc);
-    } catch (e) {
+    // المعلومات المحفوظة تظهر فوراً، ثم تُحدَّث المواقيت لنفس الموقع فقط
+    const result = await loadSalahDay(loc, (cached) => {
       if (mounted.current) {
-        setError(true);
+        setData(cached);
         setLoading(false);
       }
-    }
+    }).catch(() => null);
+    if (!mounted.current) return;
+    if (result) setData(result);
+    else setError(true);
+    setLoading(false);
+  }, []);
+
+  // عند الفتح: الموقع المحفوظ كما هو، دون طلب إذن GPS أبداً.
+  // إن لم يحفظ المستخدم موقعاً بعد، الدار البيضاء افتراضياً حتى يضغط
+  // «تحديث موقعي» أو يختار مدينة بنفسه.
+  const init = useCallback(async () => {
+    const saved = await readSavedLocation();
+    loadFor(saved || DEFAULT_SALAH_LOCATION);
   }, [loadFor]);
 
   // تحديث الموقع الحالي بطلب صريح من المستخدم فقط، ثم حفظ النتيجة
@@ -368,8 +316,7 @@ export default function SalahScreen() {
         longitude: coords.longitude,
         savedAt: Date.now(),
       };
-      await saveLocation(loc);
-      loadFor(loc);
+      loadFor(await saveLocation(loc));
     } catch (e) {
       if (mounted.current) {
         setError(true);
@@ -391,8 +338,7 @@ export default function SalahScreen() {
       };
       setPickerOpen(false);
       setCityQuery('');
-      await saveLocation(loc);
-      loadFor(loc);
+      loadFor(await saveLocation(loc));
     },
     [loadFor]
   );
@@ -468,17 +414,18 @@ export default function SalahScreen() {
         <View style={styles.placeMain}>
           <Icon name="ion:location" size={18} color={C.goldLight} />
           <View style={styles.placeTexts}>
-            <Text style={styles.place} numberOfLines={1}>
+            <Text style={styles.place} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
               {place || 'جارٍ تحديد الموقع…'}
             </Text>
             {!!savedLoc && (
-              <Text style={styles.placeSub} numberOfLines={1}>
+              <Text style={styles.placeSub} numberOfLines={2}>
                 {savedLoc.mode === 'city'
                   ? 'مدينة مختارة ومحفوظة'
                   : savedLoc.mode === 'default'
                     ? 'موقع افتراضي محفوظ'
                     : 'موقعك الحالي محفوظ'}
                 {savedDateText ? ` • حُفظ في ${savedDateText}` : ''}
+                {' • لن يتغير حتى تحدّثه بنفسك'}
               </Text>
             )}
           </View>
@@ -491,7 +438,7 @@ export default function SalahScreen() {
       </View>
       <View style={styles.placeActions}>
         <PrimaryButton
-          title="اختيار المدينة "
+          title="اختيار مدينة مغربية"
           icon="ion:business"
           onPress={() => setPickerOpen(true)}
           style={styles.placeActionBtn}

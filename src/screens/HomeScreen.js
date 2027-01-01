@@ -9,7 +9,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,6 +16,11 @@ import { C, F, G, R, shadow, shadowSoft } from '../theme';
 import { num, normalizeDigits } from '../utils/numbers';
 import { Icon, IconMedallion, SectionTitle } from '../components/ui';
 import quotesData from '../data/quotesAll.json';
+import {
+  DEFAULT_SALAH_LOCATION,
+  loadSalahDay,
+  readSavedLocation,
+} from '../utils/salahLocation';
 
 // ---------------------------------------------------------------------------
 // Constants & helpers
@@ -78,69 +82,6 @@ function countdownText(target, now) {
     : `بعد ${pad(m)}:${pad(s)}`;
 }
 
-async function resolveCoords() {
-  try {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return { ...CASABLANCA, isDefault: true };
-    const pos = await Promise.race([
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
-    ]);
-    return {
-      latitude: pos.coords.latitude,
-      longitude: pos.coords.longitude,
-      isDefault: false,
-    };
-  } catch (e) {
-    return { ...CASABLANCA, isDefault: true };
-  }
-}
-
-async function readSavedLocation() {
-  try {
-    const raw = await AsyncStorage.getItem(SALAH_LOCATION_KEY);
-    if (!raw) return null;
-    const loc = JSON.parse(raw);
-    if (
-      typeof loc?.latitude === 'number' &&
-      typeof loc?.longitude === 'number' &&
-      typeof loc?.label === 'string'
-    ) {
-      return loc;
-    }
-    return null;
-  } catch (e) {
-    return null;
-  }
-}
-
-async function placeLabel(coords) {
-  if (coords.isDefault) return 'الدار البيضاء (افتراضي)';
-  try {
-    const places = await Location.reverseGeocodeAsync({
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-    });
-    const p = places?.[0];
-    const parts = [p?.city || p?.subregion, p?.region, p?.country].filter(Boolean);
-    return parts.length ? parts.join('، ') : 'موقعك الحالي';
-  } catch (e) {
-    return 'موقعك الحالي';
-  }
-}
-
-async function fetchTimings(coords) {
-  const unix = Math.floor(Date.now() / 1000);
-  const url =
-    `https://api.aladhan.com/v1/timings/${unix}` +
-    `?latitude=${coords.latitude}&longitude=${coords.longitude}&method=2`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const timings = json?.data?.timings;
-  if (!timings) throw new Error('bad response');
-  return timings;
-}
 
 // ---------------------------------------------------------------------------
 // Next prayer mini card (own 1s ticker so the whole screen doesn't re-render)
@@ -157,28 +98,17 @@ function NextPrayerCard({ go }) {
     mounted.current = true;
     (async () => {
       try {
-        // الموقع المحفوظ من قسم الصلاة أولاً، دون أي تحديث GPS.
-        // لا يُحدَّد الموقع الحالي إلا أول مرة إذا لم يوجد حفظ بعد،
-        // ثم يُحفظ بنفس الصيغة ليتشاركه قسما الرئيسية والصلاة.
-        let loc = await readSavedLocation();
-        if (!loc) {
-          const coords = await resolveCoords();
-          const label = await placeLabel(coords);
-          loc = {
-            mode: coords.isDefault ? 'default' : 'gps',
-            label,
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-            savedAt: Date.now(),
-          };
-          AsyncStorage.setItem(SALAH_LOCATION_KEY, JSON.stringify(loc)).catch(
-            () => {}
-          );
-        }
-        const t = await fetchTimings(loc);
+        // الموقع المحفوظ من قسم الصلاة كما هو، دون طلب إذن GPS أبداً.
+        // إن لم يوجد حفظ بعد، الدار البيضاء افتراضياً حتى يحدّثه
+        // المستخدم بنفسه من قسم الصلاة.
+        const loc = (await readSavedLocation()) || DEFAULT_SALAH_LOCATION;
         if (!mounted.current) return;
-        setTimings(t);
         setPlace(loc.label);
+        const day = await loadSalahDay(loc, (cached) => {
+          if (mounted.current) setTimings(cached.timings);
+        });
+        if (!mounted.current) return;
+        setTimings(day.timings);
       } catch (e) {
         if (mounted.current) setError(true);
       }
@@ -209,11 +139,16 @@ function NextPrayerCard({ go }) {
           <View style={styles.prayerCardTitleRow}>
             <IconMedallion icon="mci:mosque" gradient={G.gold} size={42} iconSize={22} />
             <View>
-              <Text style={styles.prayerCardTitle}>الصلاة القادمة</Text>
+              <Text style={styles.prayerCardTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>الصلاة القادمة</Text>
               <View style={styles.placeRow}>
                 <Icon name="ion:location" size={13} color="rgba(255,255,255,0.85)" />
-                <Text style={styles.prayerCardPlace}>
-                  {place || 'جارٍ تحديد الموقع…'}
+                <Text
+                  style={styles.prayerCardPlace}
+                  numberOfLines={2}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {place || 'الدار البيضاء، المغرب (افتراضي)'}
                 </Text>
               </View>
             </View>
@@ -240,15 +175,15 @@ function NextPrayerCard({ go }) {
         {next && (
           <View style={styles.prayerRow}>
             <View style={styles.prayerMain}>
-              <Text style={styles.prayerName}>{next.name}</Text>
+              <Text style={styles.prayerName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{next.name}</Text>
               <View style={styles.placeRow}>
                 <Icon name="ion:time" size={16} color={C.cream} />
-                <Text style={styles.prayerTime}>{formatTime(next.at)}</Text>
+                <Text style={styles.prayerTime} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{formatTime(next.at)}</Text>
               </View>
             </View>
             <View style={styles.countdownPill}>
               <Icon name="ion:timer" size={16} color="#fff" />
-              <Text style={styles.countdownText}>{countdownText(next.at, now)}</Text>
+              <Text style={styles.countdownText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{countdownText(next.at, now)}</Text>
             </View>
           </View>
         )}
@@ -982,6 +917,7 @@ const styles = StyleSheet.create({
 
   // Next prayer card
   prayerCard: {
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.22)',
     borderRadius: R.xl,
@@ -995,21 +931,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
-  prayerCardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  prayerCardTitleRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   prayerCardTitle: { fontFamily: F.cairoBold, fontSize: 16, color: '#fff', ...rtl },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  prayerCardPlace: { fontFamily: F.cairo, fontSize: 12, color: 'rgba(255,255,255,0.85)', ...rtl },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 },
+  prayerCardPlace: { flex: 1, minWidth: 0, fontFamily: F.cairo, fontSize: 12, lineHeight: 17, color: 'rgba(255,255,255,0.85)', ...rtl },
   prayerLoading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   prayerMuted: { fontFamily: F.cairo, fontSize: 14, color: 'rgba(255,255,255,0.9)', flex: 1, ...rtl },
   prayerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  prayerMain: { alignItems: 'flex-start' },
+  prayerMain: { flex: 1, minWidth: 0, alignItems: 'flex-start' },
   prayerName: { fontFamily: F.amiri, fontSize: 38, lineHeight: 46, color: '#fff', ...rtl },
   prayerTime: { fontFamily: F.cairoBold, fontSize: 17, color: C.cream, ...rtl },
   countdownPill: {
+    flexShrink: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
@@ -1020,7 +960,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  countdownText: { fontFamily: F.cairoBold, fontSize: 15, color: '#fff' },
+  countdownText: { flexShrink: 1, fontFamily: F.cairoBold, fontSize: 15, color: '#fff' },
 
   // Quote
   quoteCard: {
