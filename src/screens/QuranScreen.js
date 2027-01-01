@@ -1096,7 +1096,7 @@ const styles = StyleSheet.create({
     flex: 1, overflow: 'hidden', backgroundColor: '#000',
   },
   paper: { flex: 1, backgroundColor: '#000' },
-  paperContent: { paddingHorizontal: 20, flex: 1, justifyContent: 'space-between' },
+  paperContent: { paddingHorizontal: 20, flex: 1, justifyContent: 'center' },
   loadingOverlay: { position: 'absolute', left: 14 },
   bookmarkRibbon: { position: 'absolute', right: 16 },
   surahHeader: {
