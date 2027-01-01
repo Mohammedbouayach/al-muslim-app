@@ -11,6 +11,7 @@ declare class TasbihOverlayModule extends NativeModule<{}> {
   hasPermission(): boolean;
   requestPermission(): void;
   start(dhikr: string, count: number, target: number, colorHex: string, haptics: boolean): void;
+  update(dhikr: string, count: number, target: number, colorHex: string, haptics: boolean): void;
   stop(): void;
   isRunning(): boolean;
   getState(): TasbihOverlayState;

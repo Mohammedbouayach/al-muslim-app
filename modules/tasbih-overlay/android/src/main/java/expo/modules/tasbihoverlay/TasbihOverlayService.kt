@@ -20,13 +20,15 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 
 class TasbihOverlayService : Service() {
   private lateinit var windowManager: WindowManager
-  private var bubble: LinearLayout? = null
+  private var bubble: FrameLayout? = null
+  private var bubbleParams: WindowManager.LayoutParams? = null
   private lateinit var countView: TextView
   private lateinit var dhikrView: TextView
   private lateinit var targetView: TextView
@@ -83,7 +85,7 @@ class TasbihOverlayService : Service() {
     }
     val notification = builder
       .setContentTitle("المسبحة العائمة تعمل")
-      .setContentText("اضغط على الدائرة للتسبيح، واضغط مطولاً لإغلاقها")
+      .setContentText("اضغط على الدائرة للتسبيح، وزر × لإخفائها")
       .setSmallIcon(android.R.drawable.ic_dialog_info)
       .setContentIntent(pendingIntent)
       .setOngoing(true)
@@ -134,7 +136,7 @@ class TasbihOverlayService : Service() {
       includeFontPadding = false
     }
     targetView = TextView(this).apply {
-      text = if (target > 0) "/ $target" else "✕ مطولاً للإغلاق"
+      text = if (target > 0) "/ $target" else ""
       setTextColor(Color.parseColor("#d6d3d1"))
       textSize = 10f
       gravity = Gravity.CENTER
@@ -144,20 +146,50 @@ class TasbihOverlayService : Service() {
     layout.addView(countView)
     layout.addView(targetView)
 
+    // زر إخفاء صغير بجانب الفقاعة، دون دخول التطبيق
+    val closeBtn = TextView(this).apply {
+      text = "×"
+      setTextColor(Color.WHITE)
+      textSize = 17f
+      gravity = Gravity.CENTER
+      typeface = android.graphics.Typeface.DEFAULT_BOLD
+      includeFontPadding = false
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#dc2626"))
+        setStroke(dp(2), Color.WHITE)
+      }
+      elevation = dp(10).toFloat()
+      setOnClickListener {
+        vibrate(longArrayOf(0, 40))
+        stopSelf()
+      }
+    }
+    val root = FrameLayout(this)
+    root.addView(
+      layout,
+      FrameLayout.LayoutParams(dp(104), dp(104), Gravity.CENTER)
+    )
+    root.addView(
+      closeBtn,
+      FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END)
+    )
+
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     } else {
       @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
     }
     val params = WindowManager.LayoutParams(
-      dp(104), dp(104), type,
+      dp(118), dp(118), type,
       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
       PixelFormat.TRANSLUCENT
     ).apply {
       gravity = Gravity.TOP or Gravity.START
-      x = dp(16)
-      y = dp(180)
+      x = bubbleParams?.x ?: dp(16)
+      y = bubbleParams?.y ?: dp(180)
     }
+    bubbleParams = params
 
     var downX = 0f
     var downY = 0f
@@ -184,7 +216,7 @@ class TasbihOverlayService : Service() {
           if (moved) {
             params.x = startX + dx
             params.y = startY + dy
-            windowManager.updateViewLayout(layout, params)
+            windowManager.updateViewLayout(root, params)
           }
           true
         }
@@ -204,8 +236,8 @@ class TasbihOverlayService : Service() {
       }
     }
 
-    bubble = layout
-    windowManager.addView(layout, params)
+    bubble = root
+    windowManager.addView(root, params)
   }
 
   private fun increment() {

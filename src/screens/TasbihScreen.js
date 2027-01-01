@@ -102,7 +102,6 @@ export default function TasbihScreen() {
   const [newDhikr, setNewDhikr] = useState('');
   const [perDhikr, setPerDhikr] = useState({});
   const [overlayOn, setOverlayOn] = useState(false);
-  const [overlayMsg, setOverlayMsg] = useState('');
   const loadedRef = useRef(false);
   const roundCountedRef = useRef(false); // current round already added to `rounds`
 
@@ -266,46 +265,59 @@ export default function TasbihScreen() {
     []
   );
 
+  // مزامنة حية: عدّ العائمة يدخل التطبيق مباشرة، وحالة زر الإخفاء تنعكس هنا
+  const syncFromOverlay = useCallback(() => {
+    if (!TasbihOverlay || !loadedRef.current) return;
+    try {
+      const st = TasbihOverlay.getState();
+      setOverlayOn(!!st.running);
+      const delta = (st.count || 0) - (st.baseline || 0);
+      if (delta > 0) {
+        setTodayTotal((t) => t + delta);
+        setAllTotal((t) => t + delta);
+        if (st.dhikr) {
+          setPerDhikr((p) => ({ ...p, [st.dhikr]: (p[st.dhikr] || 0) + delta }));
+        }
+        setCount(st.count);
+        TasbihOverlay.markSynced(st.count);
+      }
+    } catch (e) {}
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(syncFromOverlay, 700);
+    return () => clearInterval(id);
+  }, [syncFromOverlay]);
+
+  // أي تعديل داخل التطبيق ينعكس على العائمة مباشرة وهي تعمل
+  useEffect(() => {
+    if (!loadedRef.current || !overlayOn || !TasbihOverlay) return;
+    try {
+      if (TasbihOverlay.update) {
+        TasbihOverlay.update(dhikr, count, target || 0, beadColor.lit, hapticsOn);
+      } else {
+        TasbihOverlay.start(dhikr, count, target || 0, beadColor.lit, hapticsOn);
+      }
+    } catch (e) {}
+  }, [overlayOn, dhikr, count, target, beadColor, hapticsOn]);
+
   const toggleOverlay = useCallback(() => {
-    if (!TasbihOverlay) {
-      setOverlayMsg(
-        `المسبحة العائمة تحتاج النسخة المثبّتة من التطبيق بعد إعادة البناء، ولا تعمل في Expo Go. (تشخيص 1: ${tasbihOverlayError || 'المكوّن غير موجود'})`
-      );
-      return;
-    }
+    if (!TasbihOverlay) return;
     try {
       if (overlayOn) {
-        // مزامنة أخيرة قبل الإيقاف
-        const st = TasbihOverlay.getState();
-        const delta = (st.count || 0) - (st.baseline || 0);
-        if (delta > 0) {
-          setTodayTotal((t) => t + delta);
-          setAllTotal((t) => t + delta);
-          setPerDhikr((p) => ({ ...p, [dhikr]: (p[dhikr] || 0) + delta }));
-          setCount(st.count);
-          TasbihOverlay.markSynced(st.count);
-        }
+        syncFromOverlay();
         TasbihOverlay.stop();
         setOverlayOn(false);
-        setOverlayMsg('أُوقفت المسبحة العائمة، وحُفظ عدّك في الإحصائيات.');
         return;
       }
       if (!TasbihOverlay.hasPermission()) {
         TasbihOverlay.requestPermission();
-        setOverlayMsg(
-          'فعّل إذن «الظهور فوق التطبيقات الأخرى» لتطبيق المسلم في الإعدادات، ثم ارجع واضغط الزر من جديد.'
-        );
         return;
       }
       TasbihOverlay.start(dhikr, count, target || 0, beadColor.lit, hapticsOn);
       setOverlayOn(true);
-      setOverlayMsg(
-        'المسبحة العائمة تعمل الآن: اخرج لأي تطبيق واضغط الدائرة للتسبيح، اسحبها لتحريكها، واضغط مطولاً لإغلاقها.'
-      );
-    } catch (e) {
-      setOverlayMsg('تعذّر تشغيل المسبحة العائمة في هذه النسخة، أعد بناء التطبيق ثم حاول مجدداً.');
-    }
-  }, [overlayOn, dhikr, count, target, beadColor, hapticsOn]);
+    } catch (e) {}
+  }, [overlayOn, dhikr, count, target, beadColor, hapticsOn, syncFromOverlay]);
 
   // ---- beads geometry -----------------------------------------------------------
   // Fixed-size bead circle that also shrinks on short phones; the rest of
@@ -523,19 +535,38 @@ export default function TasbihScreen() {
       </View>
 
       {/* المسبحة العائمة فوق التطبيقات الأخرى */}
-      <View style={styles.settingsBox}>
-        <Text style={styles.settingsLabel}>المسبحة العائمة خارج التطبيق</Text>
-        <Text style={styles.overlayHint}>
-          دائرة صغيرة تبقى فوق التطبيقات الأخرى: اضغطها للتسبيح أثناء تصفحك،
-          اسحبها لأي مكان، واضغط مطولاً لإغلاقها. عدّك يُحفظ في إحصائياتك.
+      <LinearGradient
+        colors={G.emerald}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.overlayCard}
+      >
+        <View style={styles.overlayHead}>
+          <View style={styles.overlayTitleRow}>
+            <Icon name="mci:counter" size={22} color="#fff" />
+            <Text style={styles.overlayTitle}>المسبحة العائمة</Text>
+          </View>
+          <View style={[styles.overlayStatus, overlayOn && styles.overlayStatusOn]}>
+            <View style={[styles.overlayDot, overlayOn && styles.overlayDotOn]} />
+            <Text style={[styles.overlayStatusText, overlayOn && styles.overlayStatusTextOn]}>{overlayOn ? 'تعمل الآن' : 'متوقفة'}</Text>
+          </View>
+        </View>
+        <Text style={styles.overlayHintLight}>
+          تبقى فوق تطبيقاتك الأخرى، وتتزامن مع التطبيق مباشرة. زر × الصغير
+          بجانبها يخفيها دون دخول التطبيق.
         </Text>
-        <OutlineButton
-          title={overlayOn ? 'إيقاف المسبحة العائمة' : 'تشغيل المسبحة العائمة'}
-          icon={overlayOn ? 'ion:stop-circle' : 'ion:play-circle'}
+        <Pressable
           onPress={toggleOverlay}
-        />
-        {!!overlayMsg && <Text style={styles.overlayMsg}>{overlayMsg}</Text>}
-      </View>
+          accessibilityRole="button"
+          accessibilityLabel={overlayOn ? 'إيقاف المسبحة العائمة' : 'تشغيل المسبحة العائمة'}
+          style={({ pressed }) => [styles.overlayBtn, pressed && styles.pressed]}
+        >
+          <Icon name={overlayOn ? 'ion:stop' : 'ion:play'} size={19} color="#052e1b" />
+          <Text style={styles.overlayBtnText}>
+            {overlayOn ? 'إيقاف المسبحة العائمة' : 'تشغيل المسبحة العائمة'}
+          </Text>
+        </Pressable>
+      </LinearGradient>
 
       {/* لون الخرز والاهتزاز */}
       <View style={styles.settingsBox}>
@@ -900,22 +931,59 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
   },
 
-  overlayHint: {
+  overlayCard: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    borderRadius: R.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginBottom: 12,
+    gap: 10,
+    ...shadow,
+  },
+  overlayHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  overlayTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  overlayTitle: { fontFamily: F.cairoBold, fontSize: 16, color: '#fff', writingDirection: 'rtl' },
+  overlayStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    borderRadius: R.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  overlayStatusOn: { backgroundColor: 'rgba(255,255,255,0.92)' },
+  overlayDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.6)' },
+  overlayDotOn: { backgroundColor: '#059669' },
+  overlayStatusText: { fontFamily: F.cairoBold, fontSize: 12, color: '#fff' },
+  overlayStatusTextOn: { color: '#052e1b' },
+  overlayHintLight: {
     fontFamily: F.cairo,
     fontSize: 13,
     lineHeight: 21,
-    color: C.muted,
+    color: 'rgba(255,255,255,0.92)',
     textAlign: 'right',
     writingDirection: 'rtl',
   },
-  overlayMsg: {
-    fontFamily: F.cairoBold,
-    fontSize: 13,
-    lineHeight: 21,
-    color: C.goldLight,
-    textAlign: 'center',
-    writingDirection: 'rtl',
+  overlayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#fff',
+    borderRadius: R.pill,
+    paddingVertical: 12,
+    minHeight: 48,
   },
+  overlayBtnText: { fontFamily: F.cairoBold, fontSize: 15, color: '#052e1b' },
 
   statsRow: {
     flexDirection: 'row',

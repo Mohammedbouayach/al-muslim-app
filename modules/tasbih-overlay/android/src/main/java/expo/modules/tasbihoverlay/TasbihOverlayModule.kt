@@ -55,6 +55,23 @@ class TasbihOverlayModule : Module() {
       }
     }
 
+    // تحديث حي من التطبيق: يعكس الذكر والعدد والهدف واللون على الفقاعة
+    // مباشرة دون إعادة تشغيل الخدمة من الصفر.
+    Function("update") { dhikr: String, count: Int, target: Int, colorHex: String, haptics: Boolean ->
+      val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      if (prefs.getBoolean(KEY_RUNNING, false)) {
+        prefs.edit()
+          .putString(KEY_DHIKR, dhikr)
+          .putInt(KEY_COUNT, count)
+          .putInt(KEY_BASELINE, count)
+          .putInt(KEY_TARGET, target)
+          .putString(KEY_COLOR, colorHex)
+          .putBoolean(KEY_HAPTICS, haptics)
+          .apply()
+        context.startService(Intent(context, TasbihOverlayService::class.java))
+      }
+    }
+
     Function("stop") {
       context.stopService(Intent(context, TasbihOverlayService::class.java))
       context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
