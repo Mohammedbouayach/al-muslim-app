@@ -828,7 +828,7 @@ export default function HomeScreen({ go }) {
           </View>
         </View>
         <Text style={styles.heroName}>المسلم</Text>
-        <Text style={styles.heroSub}>رفيقك اليومي في العبادة والذكر</Text>
+        <Text style={styles.heroSub}>رفيقك اليومي في العبادة والذكر • تحديث تجريبي 1</Text>
         <View style={styles.heroDivider}>
           <View style={styles.heroLine} />
           <Icon name="mci:star-four-points" size={15} color={C.goldLight} />
