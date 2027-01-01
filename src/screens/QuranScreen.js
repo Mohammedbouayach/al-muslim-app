@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  PanResponder,
+  useWindowDimensions,
   FlatList,
   Modal,
   Platform,
@@ -90,6 +93,7 @@ const audioUrl = (reciter, surahNumber) =>
 
 export default function QuranScreen() {
   const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
   const [tab, setTab] = useState('read'); // 'read' | 'listen'
   const [query, setQuery] = useState('');
   const [reciterQuery, setReciterQuery] = useState('');
@@ -108,6 +112,10 @@ export default function QuranScreen() {
   const [fontSize, setFontSize] = useState(26);
   const [jumpText, setJumpText] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedAyah, setSelectedAyah] = useState(null);
+  const [tafsir, setTafsir] = useState({ loading: false, text: '', error: '' });
+  const dragX = useRef(new Animated.Value(0)).current;
+  const animatingRef = useRef(false);
 
   // Audio
   const [currentAudio, setCurrentAudio] = useState(null); // { reciter, surah }
@@ -321,27 +329,77 @@ export default function QuranScreen() {
   const pageMeta = ayahs[0] ? { surahName: ayahs[0].surah?.name, juz: ayahs[0].juz } : null;
   const isBookmarked = bookmarks.includes(page);
 
-  // Swipe only page turning + tap centre toggles overlay. No nav buttons.
-  const onTouchStart = (e) => {
-    const t = e.nativeEvent;
-    touchRef.current = { x: t.pageX, y: t.pageY, time: Date.now() };
-  };
-  const onTouchEnd = (e) => {
-    const start = touchRef.current;
-    touchRef.current = null;
-    if (!start) return;
-    const t = e.nativeEvent;
-    const dx = t.pageX - start.x;
-    const dy = t.pageY - start.y;
-    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      // Arabic book: swipe right = next page, left = previous.
-      setPage((p) => clampPage(dx > 0 ? p + 1 : p - 1));
-      return;
+  // خط يتكيّف تلقائياً حتى تبان الصفحة كاملة بلا تمرير
+  const fitFont = useMemo(() => {
+    const chars = ayahs.reduce((n, a) => n + String(a.text || '').length + 6, 0);
+    const headers = blocks.filter((b) => b.header).length;
+    const availH = winH - insets.top - insets.bottom - 150 - headers * 92;
+    const availW = winW - 64;
+    for (let f = fontSize; f >= 15; f -= 0.5) {
+      const perLine = Math.max(18, availW / (f * 0.46));
+      const lines = Math.ceil(chars / perLine);
+      if (lines * f * 1.92 <= availH) return f;
     }
-    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - start.time < 350) {
-      setOverlay((o) => !o);
+    return 15;
+  }, [ayahs, blocks, fontSize, winW, winH, insets.top, insets.bottom]);
+
+  const openTafsir = useCallback(async (a) => {
+    setSelectedAyah(a);
+    setTafsir({ loading: true, text: '', error: '' });
+    try {
+      const res = await fetch(
+        `https://quranenc.com/api/v1/translation/aya/arabic_moyassar/${a.surah.number}/${a.numberInSurah}`
+      );
+      if (!res.ok) throw new Error('tafsir');
+      const json = await res.json();
+      const text = json?.result?.translation || json?.result?.text || '';
+      if (!text) throw new Error('empty');
+      setTafsir({ loading: false, text, error: '' });
+    } catch (e) {
+      setTafsir({ loading: false, text: '', error: 'تعذّر جلب التفسير الآن، تحقق من الاتصال وحاول مجدداً.' });
     }
-  };
+  }, []);
+
+  // تقليب سلس يتبع الإصبع: يميناً التالية ويساراً السابقة
+  const turnPage = useCallback(
+    (dir) => {
+      if (animatingRef.current) return;
+      animatingRef.current = true;
+      Animated.timing(dragX, {
+        toValue: dir > 0 ? winW : -winW,
+        duration: 190,
+        useNativeDriver: true,
+      }).start(() => {
+        setPage((p) => clampPage(p + dir));
+        setSelectedAyah(null);
+        dragX.setValue(dir > 0 ? -winW * 0.35 : winW * 0.35);
+        Animated.timing(dragX, { toValue: 0, duration: 210, useNativeDriver: true }).start(() => {
+          animatingRef.current = false;
+        });
+      });
+    },
+    [dragX, winW]
+  );
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
+        onPanResponderMove: (_, g) => {
+          if (!animatingRef.current) dragX.setValue(g.dx * 0.92);
+        },
+        onPanResponderRelease: (_, g) => {
+          if (g.dx > 64 || g.vx > 0.55) turnPage(1);
+          else if (g.dx < -64 || g.vx < -0.55) turnPage(-1);
+          else
+            Animated.spring(dragX, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+        },
+        onPanResponderTerminate: () =>
+          Animated.spring(dragX, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [dragX, turnPage]
+  );
 
   const submitJump = () => {
     const n = parseInt(num(jumpText), 10);
@@ -514,7 +572,7 @@ export default function QuranScreen() {
     return (
       <Modal visible={readerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReaderOpen(false)}>
         <StatusBar hidden={!overlay} style="dark" />
-        <View style={styles.readerRoot} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <View style={styles.readerRoot} {...panResponder.panHandlers}>
           {loading && ayahs.length === 0 ? (
             <View style={styles.readerState}>
               <LoadingState message="جارٍ تحميل الصفحة…" />
@@ -529,13 +587,16 @@ export default function QuranScreen() {
           ) : (
             <View style={styles.paperOuter}>
               <View style={styles.paperInner}>
-                <ScrollView
-                  style={styles.paper}
-                  contentContainerStyle={[
+                <Animated.View
+                  style={[
+                    styles.paper,
                     styles.paperContent,
-                    { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 26 },
+                    {
+                      paddingTop: insets.top + 14,
+                      paddingBottom: insets.bottom + 18,
+                      transform: [{ translateX: dragX }],
+                    },
                   ]}
-                  showsVerticalScrollIndicator={false}
                 >
                   {blocks.map((block, bi) => {
                     const info = surahByNumber(block.surah?.number);
@@ -556,16 +617,23 @@ export default function QuranScreen() {
                           </LinearGradient>
                         )}
                         {block.header && block.surah?.number !== 1 && block.surah?.number !== 9 && (
-                          <Text style={[styles.bismillah, { fontSize: fontSize + 2 }]}>{BISMILLAH}</Text>
+                          <Text style={[styles.bismillah, { fontSize: fitFont + 2 }]}>{BISMILLAH}</Text>
                         )}
-                        <Text style={[styles.ayahText, { fontSize, lineHeight: Math.round(fontSize * 2.05) }]}>
+                        <Text style={[styles.ayahText, { fontSize: fitFont, lineHeight: Math.round(fitFont * 1.92) }]}>
                           {block.ayahs.map((a) => {
                             const text =
                               a.numberInSurah === 1 && a.surah?.number !== 1 && a.surah?.number !== 9
                                 ? stripBismillah(a.text)
                                 : a.text;
+                            const selected =
+                              selectedAyah?.number === a.number;
                             return (
-                              <Text key={a.number}>
+                              <Text
+                                key={a.number}
+                                onPress={() => openTafsir(a)}
+                                style={selected ? styles.ayahSelected : undefined}
+                                suppressHighlighting
+                              >
                                 {text} <Text style={styles.ayahMark}>۝{num(a.numberInSurah)}</Text>{' '}
                               </Text>
                             );
@@ -579,7 +647,7 @@ export default function QuranScreen() {
                     <Text style={styles.pageFooterText}>{num(page)}</Text>
                     <Icon name="mci:star-four-points" size={14} color={C.goldDeep} />
                   </View>
-                </ScrollView>
+                </Animated.View>
                 {loading && ayahs.length > 0 && (
                   <ActivityIndicator style={[styles.loadingOverlay, { top: insets.top + 10 }]} color={C.goldDeep} />
                 )}
@@ -602,6 +670,7 @@ export default function QuranScreen() {
                     الصفحة {num(page)} من {num(TOTAL_PAGES)}{pageMeta?.juz ? ` • الجزء ${num(pageMeta.juz)}` : ''}
                   </Text>
                 </View>
+                <IconButton icon="ion:eye-off-outline" onPress={() => setOverlay(false)} label="إخفاء الأدوات" size={42} iconSize={20} color={C.cream} />
                 <IconButton
                   icon={isBookmarked ? 'ion:bookmark' : 'ion:bookmark-outline'}
                   onPress={() => toggleBookmark(page)}
@@ -661,10 +730,55 @@ export default function QuranScreen() {
                 )}
                 <View style={styles.swipeHintRow}>
                   <Icon name="ion:hand-left" size={14} color={C.faint} />
-                  <Text style={styles.swipeHint}>اسحب بيدك: يميناً للصفحة التالية ويساراً للسابقة • اضغط وسط الصفحة لإخفاء الأدوات</Text>
+                  <Text style={styles.swipeHint}>اسحب بيدك للتقليب • اضغط على أي آية لعرض تفسيرها</Text>
                 </View>
               </View>
             </>
+          )}
+
+          {!overlay && !error && (
+            <Pressable
+              style={[styles.showToolsBtn, { top: insets.top + 10 }]}
+              onPress={() => setOverlay(true)}
+              accessibilityRole="button"
+              accessibilityLabel="إظهار أدوات المصحف"
+            >
+              <Icon name="ion:options-outline" size={20} color={C.goldLight} />
+            </Pressable>
+          )}
+
+          {selectedAyah && (
+            <View style={[styles.tafsirSheet, { paddingBottom: insets.bottom + 16 }]}>
+              <View style={styles.tafsirHead}>
+                <Icon name="mci:book-open-variant" size={20} color={C.goldLight} />
+                <Text style={styles.tafsirTitle} numberOfLines={1}>
+                  تفسير {selectedAyah.surah?.name} - الآية {num(selectedAyah.numberInSurah)}
+                </Text>
+                <IconButton
+                  icon="ion:close"
+                  onPress={() => setSelectedAyah(null)}
+                  label="إغلاق التفسير"
+                  size={38}
+                  iconSize={19}
+                  color={C.cream}
+                />
+              </View>
+              <Text style={styles.tafsirAyah} numberOfLines={3}>
+                {selectedAyah.numberInSurah === 1 && selectedAyah.surah?.number !== 1 && selectedAyah.surah?.number !== 9
+                  ? stripBismillah(selectedAyah.text)
+                  : selectedAyah.text}
+              </Text>
+              <ScrollView style={styles.tafsirScroll} showsVerticalScrollIndicator={false}>
+                {tafsir.loading ? (
+                  <ActivityIndicator color={C.goldLight} style={{ marginVertical: 18 }} />
+                ) : tafsir.error ? (
+                  <Text style={styles.tafsirError}>{tafsir.error}</Text>
+                ) : (
+                  <Text style={styles.tafsirText}>{tafsir.text}</Text>
+                )}
+              </ScrollView>
+              <Text style={styles.tafsirSource}>التفسير الميسّر - QuranEnc</Text>
+            </View>
           )}
         </View>
       </Modal>
@@ -967,7 +1081,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden', backgroundColor: C.paper,
   },
   paper: { flex: 1, backgroundColor: C.paper },
-  paperContent: { paddingHorizontal: 20, flexGrow: 1 },
+  paperContent: { paddingHorizontal: 20, flex: 1, justifyContent: 'space-between' },
   loadingOverlay: { position: 'absolute', left: 14 },
   bookmarkRibbon: { position: 'absolute', right: 16 },
   surahHeader: {
@@ -980,6 +1094,30 @@ const styles = StyleSheet.create({
   bismillah: { fontFamily: F.amiri, color: C.ink, textAlign: 'center', marginBottom: 10, writingDirection: 'rtl' },
   ayahText: { fontFamily: F.amiriRegular, color: C.ink, textAlign: 'justify', writingDirection: 'rtl' },
   ayahMark: { fontFamily: F.amiri, color: C.goldDeep },
+  ayahSelected: { backgroundColor: 'rgba(245,158,11,0.32)' },
+  showToolsBtn: {
+    position: 'absolute', left: 14, width: 44, height: 44, borderRadius: 22,
+    backgroundColor: 'rgba(12,10,9,0.82)', borderWidth: 1, borderColor: C.borderSoft,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  tafsirSheet: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '62%',
+    backgroundColor: 'rgba(18,15,13,0.97)', borderTopWidth: 1.5, borderTopColor: C.gold,
+    borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 12,
+  },
+  tafsirHead: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  tafsirTitle: { flex: 1, fontFamily: F.cairoBold, fontSize: 16, color: C.cream, ...rtl },
+  tafsirAyah: {
+    fontFamily: F.amiri, fontSize: 19, lineHeight: 32, color: C.goldLight,
+    textAlign: 'right', writingDirection: 'rtl', marginVertical: 8,
+  },
+  tafsirScroll: { flexShrink: 1 },
+  tafsirText: {
+    fontFamily: F.cairo, fontSize: 16, lineHeight: 29, color: C.cream,
+    textAlign: 'right', writingDirection: 'rtl',
+  },
+  tafsirError: { fontFamily: F.cairo, fontSize: 14, color: '#fca5a5', textAlign: 'center', marginVertical: 14 },
+  tafsirSource: { fontFamily: F.cairo, fontSize: 11, color: C.faint, textAlign: 'center', marginTop: 8 },
   pageFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 18 },
   pageFooterText: { fontFamily: F.amiri, fontSize: 17, color: C.goldDeep },
 
