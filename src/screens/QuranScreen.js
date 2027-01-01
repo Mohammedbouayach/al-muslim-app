@@ -116,6 +116,8 @@ export default function QuranScreen() {
   const [tafsir, setTafsir] = useState({ loading: false, text: '', error: '' });
   const dragX = useRef(new Animated.Value(0)).current;
   const animatingRef = useRef(false);
+  const ayahPressRef = useRef(0);
+  const tapRef = useRef(null);
 
   // Audio
   const [currentAudio, setCurrentAudio] = useState(null); // { reciter, surah }
@@ -333,12 +335,13 @@ export default function QuranScreen() {
   const fitFont = useMemo(() => {
     const chars = ayahs.reduce((n, a) => n + String(a.text || '').length + 6, 0);
     const headers = blocks.filter((b) => b.header).length;
-    const availH = winH - insets.top - insets.bottom - 150 - headers * 92;
-    const availW = winW - 64;
-    for (let f = fontSize; f >= 15; f -= 0.5) {
-      const perLine = Math.max(18, availW / (f * 0.46));
+    const availH = winH - insets.top - insets.bottom - 96 - headers * 92;
+    const availW = winW - 56;
+    const maxF = Math.max(fontSize, 34);
+    for (let f = maxF; f >= 15; f -= 0.5) {
+      const perLine = Math.max(18, availW / (f * 0.4));
       const lines = Math.ceil(chars / perLine);
-      if (lines * f * 1.92 <= availH) return f;
+      if (lines * f * 1.85 <= availH) return f;
     }
     return 15;
   }, [ayahs, blocks, fontSize, winW, winH, insets.top, insets.bottom]);
@@ -572,7 +575,29 @@ export default function QuranScreen() {
     return (
       <Modal visible={readerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReaderOpen(false)}>
         <StatusBar hidden={!overlay} style="dark" />
-        <View style={styles.readerRoot} {...panResponder.panHandlers}>
+        <View
+          style={styles.readerRoot}
+          {...panResponder.panHandlers}
+          onTouchStart={(e) => {
+            tapRef.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, time: Date.now() };
+          }}
+          onTouchEnd={(e) => {
+            const t = tapRef.current;
+            tapRef.current = null;
+            if (!t) return;
+            const dx = Math.abs(e.nativeEvent.pageX - t.x);
+            const dy = Math.abs(e.nativeEvent.pageY - t.y);
+            if (
+              dx < 12 &&
+              dy < 12 &&
+              Date.now() - t.time < 350 &&
+              Date.now() - ayahPressRef.current > 450 &&
+              !selectedAyah
+            ) {
+              setOverlay((o) => !o);
+            }
+          }}
+        >
           {loading && ayahs.length === 0 ? (
             <View style={styles.readerState}>
               <LoadingState message="جارٍ تحميل الصفحة…" />
@@ -619,7 +644,7 @@ export default function QuranScreen() {
                         {block.header && block.surah?.number !== 1 && block.surah?.number !== 9 && (
                           <Text style={[styles.bismillah, { fontSize: fitFont + 2 }]}>{BISMILLAH}</Text>
                         )}
-                        <Text style={[styles.ayahText, { fontSize: fitFont, lineHeight: Math.round(fitFont * 1.92) }]}>
+                        <Text style={[styles.ayahText, { fontSize: fitFont, lineHeight: Math.round(fitFont * 1.85) }]}>
                           {block.ayahs.map((a) => {
                             const text =
                               a.numberInSurah === 1 && a.surah?.number !== 1 && a.surah?.number !== 9
@@ -630,7 +655,7 @@ export default function QuranScreen() {
                             return (
                               <Text
                                 key={a.number}
-                                onPress={() => openTafsir(a)}
+                                onPress={() => { ayahPressRef.current = Date.now(); openTafsir(a); }}
                                 style={selected ? styles.ayahSelected : undefined}
                                 suppressHighlighting
                               >
@@ -730,7 +755,7 @@ export default function QuranScreen() {
                 )}
                 <View style={styles.swipeHintRow}>
                   <Icon name="ion:hand-left" size={14} color={C.faint} />
-                  <Text style={styles.swipeHint}>اسحب بيدك للتقليب • اضغط على أي آية لعرض تفسيرها</Text>
+                  <Text style={styles.swipeHint}>اسحب للتقليب • اضغط الشاشة لإخفاء الإطار وإظهاره • اضغط آية لتفسيرها</Text>
                 </View>
               </View>
             </>
