@@ -11,7 +11,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, F, G, R, arNum, shadowSoft } from '../theme';
+import { C, F, G, R, shadowSoft } from '../theme';
+import { num } from '../utils/numbers';
 import {
   Icon,
   ScreenHeader,
@@ -277,7 +278,7 @@ export default function NamesScreen() {
           icon="mci:star-four-points"
           gradient={G.gold}
           title="أسماء الله الحسنى"
-          subtitle={`${arNum(names.length)} اسماً مع معانيها وشرحها وأدلتها`}
+          subtitle={`${num(names.length)} اسماً مع معانيها وشرحها وأدلتها`}
         />
         <Text style={styles.intro}>
           ﴿وَلِلَّهِ الْأَسْمَاءُ الْحُسْنَىٰ فَادْعُوهُ بِهَا﴾
@@ -315,9 +316,9 @@ export default function NamesScreen() {
               <Text style={styles.progressLabel}>تقدّم الحفظ</Text>
             </View>
             <Text style={styles.progressValue}>
-              {arNum(counts.mem)} من {arNum(names.length)}
+              {num(counts.mem)} من {num(names.length)}
               {names.length > 0
-                ? ` • ${arNum(Math.round(progress * 100))}٪`
+                ? ` • ${num(Math.round(progress * 100))}%`
                 : ''}
             </Text>
           </View>
@@ -351,7 +352,7 @@ export default function NamesScreen() {
               <Chip
                 key={f.key}
                 icon={f.icon}
-                label={`${f.label} (${arNum(counts[f.key])})`}
+                label={`${f.label} (${num(counts[f.key])})`}
                 active={active}
                 onPress={() => setFilter(f.key)}
               />
@@ -396,7 +397,7 @@ export default function NamesScreen() {
                 >
                   <View style={styles.cellTop}>
                     <LinearGradient colors={G.gold} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cellNumBadge}>
-                      <Text style={styles.cellNum}>{arNum(n.id)}</Text>
+                      <Text style={styles.cellNum}>{num(n.id)}</Text>
                     </LinearGradient>
                     <Pressable
                       onPress={() => toggleFavorite(n.id)}
@@ -487,7 +488,7 @@ export default function NamesScreen() {
                 <View style={styles.eyebrowRow}>
                   <Icon name="mci:star-four-points" size={14} color={C.gold} />
                   <Text style={styles.eyebrow}>
-                    الاسم {arNum(selectedIndex + 1)} من {arNum(names.length)}
+                    الاسم {num(selectedIndex + 1)} من {num(names.length)}
                   </Text>
                   <Icon name="mci:star-four-points" size={14} color={C.gold} />
                 </View>
@@ -699,7 +700,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.borderSoft,
     borderRadius: R.xl,
-    paddingVertical: 22,
+    paddingVertical: 18,
     paddingHorizontal: 20,
     alignItems: 'center',
     ...shadowSoft,
@@ -714,8 +715,8 @@ const styles = StyleSheet.create({
   dayName: {
     color: C.cream,
     fontFamily: F.amiri,
-    fontSize: 44,
-    lineHeight: 64,
+    fontSize: 42,
+    lineHeight: 80,
     textAlign: 'center',
     writingDirection: 'rtl',
     marginTop: 2,
@@ -790,18 +791,19 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    rowGap: 12,
     marginTop: 14,
   },
   cell: {
-    width: '31.6%',
-    minHeight: 108,
+    width: '48.6%',
+    minHeight: 118,
     backgroundColor: C.surface,
     borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: R.lg,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    borderColor: C.borderSoft,
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
     alignItems: 'center',
     ...shadowSoft,
   },
@@ -827,8 +829,8 @@ const styles = StyleSheet.create({
     flex: 1,
     color: C.cream,
     fontFamily: F.amiri,
-    fontSize: 20,
-    lineHeight: 30,
+    fontSize: 23,
+    lineHeight: 38,
     textAlign: 'center',
     writingDirection: 'rtl',
     marginTop: 2,

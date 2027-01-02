@@ -43,10 +43,18 @@ function AppInner() {
   const insets = useSafeAreaInsets();
   const [fontsLoaded] = useFonts({ Amiri_400Regular, Amiri_700Bold, Cairo_400Regular, Cairo_700Bold });
   const [tab, setTab] = useState('home');
+  const [prevTab, setPrevTab] = useState('home');
   const [moreRoute, setMoreRoute] = useState(null);
   useEffect(() => { ensureScheduled(); }, []);
 
   const go = (t, route) => {
+    // الضغط على «المزيد» مرة أخرى يخفيه ويرجع للقسم السابق.
+    if (t === 'more' && tab === 'more' && !route) {
+      setTab(prevTab === 'more' ? 'home' : prevTab);
+      setMoreRoute(null);
+      return;
+    }
+    if (t !== 'more') setPrevTab(t);
     setTab(t);
     if (t === 'more') setMoreRoute(route || null);
   };

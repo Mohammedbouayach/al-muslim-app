@@ -20,7 +20,8 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
-import { C, F, G, R, arNum } from '../theme';
+import { C, F, G, R } from '../theme';
+import { num } from '../utils/numbers';
 import { Icon, IconMedallion, ScreenHeader, SearchBar, Chip, IconButton, OutlineButton, PrimaryButton, EmptyState, ErrorState, LoadingState, Badge, useHardwareBack } from '../components/ui';
 import categoriesData from '../data/adith.json';
 
@@ -291,15 +292,15 @@ export default function HadithScreen() {
             <Text style={styles.backPillText}>الأحاديث</Text>
           </Pressable>
           <View style={styles.fontControls}>
-            <IconButton icon="ion:remove" onPress={() => changeFont(-0.1)} label="تصغير الخط" size={38} iconSize={18} />
-            <View style={styles.fontBadge}><Icon name="ion:text" size={17} color={C.goldLight} /></View>
-            <IconButton icon="ion:add" onPress={() => changeFont(0.1)} label="تكبير الخط" size={38} iconSize={18} />
+            <IconButton icon="ion:remove" onPress={() => changeFont(-0.1)} label="تصغير الخط" size={36} iconSize={17} />
+            <Text style={styles.fontBadgeText}>Aa</Text>
+            <IconButton icon="ion:add" onPress={() => changeFont(0.1)} label="تكبير الخط" size={36} iconSize={17} />
             {detail ? (
               <>
                 <IconButton icon={isBookmarked ? 'ion:bookmark' : 'ion:bookmark-outline'} onPress={toggleBookmark}
-                  label={isBookmarked ? 'إزالة العلامة' : 'حفظ علامة'} size={38} iconSize={18} color={isBookmarked ? C.goldLight : C.cream} />
-                <IconButton icon={copied ? 'ion:checkmark' : 'ion:copy'} onPress={copyDetail} label="نسخ الحديث" size={38} iconSize={18} color={copied ? C.green : C.cream} />
-                <IconButton icon="ion:share-social" onPress={shareDetail} label="مشاركة الحديث" size={38} iconSize={18} />
+                  label={isBookmarked ? 'إزالة العلامة' : 'حفظ علامة'} size={36} iconSize={17} color={isBookmarked ? C.goldLight : C.cream} />
+                <IconButton icon={copied ? 'ion:checkmark' : 'ion:copy'} onPress={copyDetail} label="نسخ الحديث" size={36} iconSize={17} color={copied ? C.green : C.cream} />
+                <IconButton icon="ion:share-social" onPress={shareDetail} label="مشاركة الحديث" size={36} iconSize={17} />
               </>
             ) : null}
           </View>
@@ -326,11 +327,31 @@ export default function HadithScreen() {
               </Text>
             </LinearGradient>
 
-            <View style={styles.metaRow}>
-              {detail.grade ? <Badge icon="ion:checkmark-circle" label={`الدرجة: ${detail.grade}`} color={C.green} /> : null}
-              {detail.attribution ? <Badge icon="mci:book-account" label={detail.attribution} color={C.goldLight} /> : null}
-              {detail.reference ? <Badge icon="ion:bookmark-outline" label={`المرجع: ${detail.reference}`} color={C.muted} /> : null}
-            </View>
+            {(detail.grade || detail.attribution || detail.reference) ? (
+              <View style={styles.infoCard}>
+                {detail.grade ? (
+                  <View style={styles.infoRow}>
+                    <Icon name="ion:checkmark-circle" size={18} color={C.green} />
+                    <Text style={styles.infoLabel}>الدرجة</Text>
+                    <Text style={[styles.infoValue, { color: C.green }]}>{detail.grade}</Text>
+                  </View>
+                ) : null}
+                {detail.attribution ? (
+                  <View style={styles.infoRow}>
+                    <Icon name="mci:book-account" size={18} color={C.goldLight} />
+                    <Text style={styles.infoLabel}>الإسناد</Text>
+                    <Text style={styles.infoValue}>{detail.attribution}</Text>
+                  </View>
+                ) : null}
+                {detail.reference ? (
+                  <View style={styles.infoRow}>
+                    <Icon name="ion:bookmark-outline" size={18} color={C.muted} />
+                    <Text style={styles.infoLabel}>المرجع</Text>
+                    <Text style={styles.infoValue}>{detail.reference}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
             {detail.explanation ? (
               <View style={styles.sectionCard}>
@@ -350,7 +371,7 @@ export default function HadithScreen() {
                 </View>
                 {detail.hints.map((hint, i) => (
                   <View key={i} style={styles.hintRow}>
-                    <View style={styles.hintNum}><Text style={styles.hintNumText}>{arNum(i + 1)}</Text></View>
+                    <View style={styles.hintNum}><Text style={styles.hintNumText}>{num(i + 1)}</Text></View>
                     <Text style={[styles.hintText, { fontSize: bodySize - 1, lineHeight: (bodySize - 1) * 1.85 }]}>{hint}</Text>
                   </View>
                 ))}
@@ -383,7 +404,7 @@ export default function HadithScreen() {
         <View style={styles.headerWrap}>
           <ScreenHeader icon="mci:script-text" gradient={G.violet}
             title={category?.title || 'الأحاديث'}
-            subtitle={hadiths.length > 0 ? `${arNum(hadiths.length)} حديثاً محمّلاً` : 'جارٍ التحميل…'}
+            subtitle={hadiths.length > 0 ? `${num(hadiths.length)} حديثاً محمّلاً` : 'جارٍ التحميل…'}
             onBack={() => setView('categories')} />
           <SearchBar value={listQuery} onChangeText={setListQuery} placeholder="ابحث في عناوين الأحاديث المحمّلة…" />
         </View>
@@ -408,7 +429,7 @@ export default function HadithScreen() {
               <Pressable onPress={() => openHadith(item, index)} accessibilityRole="button" accessibilityLabel={item.title}
                 style={({ pressed }) => [styles.hadithCard, pressed && styles.cardPressed]}>
                 <LinearGradient colors={JEWELS[index % JEWELS.length]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.numBadge}>
-                  <Text style={styles.numBadgeText}>{arNum(index + 1)}</Text>
+                  <Text style={styles.numBadgeText}>{num(index + 1)}</Text>
                 </LinearGradient>
                 <Text style={styles.hadithTitle}>{item.title}</Text>
                 {bookmarks.has(String(item.id)) ? <Icon name="ion:bookmark" size={17} color={C.goldLight} /> : null}
@@ -425,9 +446,9 @@ export default function HadithScreen() {
                     </View>
                     <OutlineButton title="إعادة المحاولة" icon="ion:refresh" onPress={() => category && loadPage(category, page + 1, true)} />
                   </>
-                ) : page < totalPages ? (
+                ) : page < lastPage ? (
                   listLoading ? <ActivityIndicator color={C.gold} /> : (
-                    <PrimaryButton title={`تحميل المزيد (الصفحة ${arNum(page + 1)} من ${arNum(totalPages)})`} icon="ion:chevron-down"
+                    <PrimaryButton title={`تحميل المزيد (الصفحة ${num(page + 1)} من ${num(lastPage)})`} icon="ion:chevron-down"
                       onPress={() => category && loadPage(category, page + 1, true)} />
                   )
                 ) : hadiths.length > 0 ? (
@@ -450,11 +471,11 @@ export default function HadithScreen() {
     <View style={styles.root}>
       <View style={styles.headerWrap}>
         <ScreenHeader icon="mci:script-text" gradient={G.violet} title="الحديث النبوي"
-          subtitle={`${arNum(categoriesData.length)} باباً من أبواب الحديث الشريف — اختر باباً لعرض أحاديثه`} />
+          subtitle={`${num(categoriesData.length)} باباً من أبواب الحديث الشريف — اختر باباً لعرض أحاديثه • إصلاح 2`} />
         <SearchBar value={query} onChangeText={setQuery} placeholder="ابحث في أبواب الحديث…" />
         <View style={styles.chipsRow}>
           <Chip label="كل الأبواب" icon="ion:grid" active={!rootsOnly} onPress={() => setRootsOnly(false)} />
-          <Chip label={`الأبواب الرئيسة (${arNum(ROOTS.length)})`} icon="ion:library" active={rootsOnly} onPress={() => setRootsOnly(true)} />
+          <Chip label={`الأبواب الرئيسة (${num(ROOTS.length)})`} icon="ion:library" active={rootsOnly} onPress={() => setRootsOnly(true)} />
         </View>
       </View>
       <FlatList
@@ -482,7 +503,7 @@ export default function HadithScreen() {
                 style={({ pressed }) => [styles.catMain, pressed && styles.pressed]}>
                 <Text style={[styles.catTitle, isRoot && styles.catTitleRoot]}>{cat.title}</Text>
                 <Text style={styles.catCount}>
-                  {arNum(cat.hadeeths_count)} حديثاً{kids.length > 0 ? ` • ${arNum(kids.length)} أبواب فرعية` : ''}
+                  {num(cat.hadeeths_count)} حديثاً{kids.length > 0 ? ` • ${num(kids.length)} أبواب فرعية` : ''}
                 </Text>
               </Pressable>
               {kids.length > 0 && !query ? (
@@ -519,18 +540,15 @@ const styles = StyleSheet.create({
   catCount: { color: C.muted, fontFamily: F.cairo, fontSize: 12.5, textAlign: 'right', writingDirection: 'rtl', marginTop: 2 },
   toolbar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 18, paddingTop: 14, gap: 10,
+    paddingHorizontal: 14, paddingTop: 12, gap: 8, flexWrap: 'wrap',
   },
   backPill: {
     flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 13,
     borderRadius: R.pill, borderWidth: 1, borderColor: C.borderSoft, backgroundColor: C.surface,
   },
   backPillText: { color: C.goldLight, fontFamily: F.cairoBold, fontSize: 13.5, writingDirection: 'rtl' },
-  fontControls: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  fontBadge: {
-    width: 34, height: 38, alignItems: 'center', justifyContent: 'center',
-    borderRadius: R.pill, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface,
-  },
+  fontControls: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  fontBadgeText: { color: C.goldLight, fontFamily: F.cairoBold, fontSize: 14, paddingHorizontal: 2 },
   hadithCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
@@ -555,7 +573,16 @@ const styles = StyleSheet.create({
     paddingVertical: 20, paddingHorizontal: 20, gap: 12,
   },
   matn: { color: C.cream, fontFamily: F.amiriRegular, textAlign: 'right', writingDirection: 'rtl' },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  infoCard: {
+    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
+    borderRadius: R.xl, paddingVertical: 8, paddingHorizontal: 16, marginTop: 14,
+  },
+  infoRow: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 9,
+    paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.border,
+  },
+  infoLabel: { color: C.muted, fontFamily: F.cairoBold, fontSize: 13.5, minWidth: 52, textAlign: 'right', writingDirection: 'rtl' },
+  infoValue: { flex: 1, color: C.text, fontFamily: F.cairo, fontSize: 14.5, lineHeight: 24, textAlign: 'right', writingDirection: 'rtl' },
   sectionCard: {
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
     borderRadius: R.xl, paddingVertical: 18, paddingHorizontal: 18, marginTop: 16,
